@@ -9,7 +9,9 @@ Usage: ./run_live_1_sensors.sh [--select] [--dry-run] [name:=value ...]
 Run the existing terminal 1 command: Ouster + Velodyne + INS/NTRIP + sensor TF.
 All arguments and the original sensor/NTRIP defaults are passed through.
 AV_CONFIG_SENSOR_WORKSPACE=map (default when available), vls, or a workspace path.
-Use the same workspace selection with ./run_config_app.sh in another terminal.
+map and vls stand for the paths in AV_CONFIG_MAP_WORKSPACE and AV_CONFIG_VLS_WORKSPACE.
+Set these in this project's .env (template: .env.example); it overrides the shell environment.
+./run_config_app.sh in another terminal reads the same file, so both use one workspace.
 Stop the sensors with Ctrl+C in this terminal.
 --managed starts the same sensor launch under user systemd for web changes.
 Stop that launch with --stop, and read its log with journalctl --user -fu UNIT.
