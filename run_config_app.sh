@@ -7,9 +7,11 @@ Usage: ./run_config_app.sh [--dry-run]
 
 Start the web app in the existing live sensor workspace's ROS environment.
 AV_CONFIG_SENSOR_WORKSPACE=map (default when available), vls, or a workspace path.
+map and vls stand for the paths in AV_CONFIG_MAP_WORKSPACE and AV_CONFIG_VLS_WORKSPACE.
 Live profiles are stored under AV_CONFIG_ROOT/live (default: ~/av_config/live).
 AV_CONFIG_HOST/PORT defaults to 127.0.0.1:8080.
 AV_CONFIG_PYTHON defaults to this project's .venv/bin/python.
+Set these in this project's .env (template: .env.example); it overrides the shell environment.
 --dry-run prints the environment and command without starting the app.
 USAGE
     exit 0
@@ -18,6 +20,9 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --dry-run ]]; }; then
     printf 'Usage: ./run_config_app.sh [--dry-run]\n' >&2
     exit 2
 fi
+# Read .env before the first setting is used; live_env.sh would load it too late for these.
+source "$av_config_project/tools/live_workspace.sh"
+av_config_load_env
 av_config_python=${AV_CONFIG_PYTHON:-"$av_config_project/.venv/bin/python"}
 if [[ ! -x $av_config_python ]]; then
     printf 'Python environment not found: %s. Follow the native setup in README.md.\n' "$av_config_python" >&2

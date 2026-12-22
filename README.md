@@ -34,10 +34,31 @@
 
 ## ROS 2가 설치된 PC에서 기존 실센서 실행
 
-`~/map_ws` 또는 `~/Seonguk/vls_ws`가 이미 빌드되어 있으면, 이 프로젝트에서도
-기존 **터미널 1** 명령을 그대로 사용한다. 기본은 `map_ws`이며, 없으면 `vls_ws`를
-찾는다. 원래 스크립트에 인수를 그대로 전달하므로 Ouster, Velodyne, INS/NTRIP,
-센서 TF와 설정은 해당 워크스페이스의 구성을 사용한다.
+`map_ws` 또는 `vls_ws`가 이미 빌드되어 있으면, 이 프로젝트에서도 기존 **터미널 1**
+명령을 그대로 사용한다. 원래 스크립트에 인수를 그대로 전달하므로 Ouster, Velodyne,
+INS/NTRIP, 센서 TF와 설정은 해당 워크스페이스의 구성을 사용한다.
+
+워크스페이스 위치는 PC마다 다르므로 저장소에 적지 않고 프로젝트 루트의 `.env`에
+적는다. `.env`는 git에 올라가지 않는다. 처음 한 번 예시를 복사해서 경로를 고친다.
+
+```bash
+cp .env.example .env
+```
+
+```bash
+# .env
+AV_CONFIG_MAP_WORKSPACE=/path/to/map_ws     # 쓰는 것만 적어도 된다
+AV_CONFIG_VLS_WORKSPACE=/path/to/vls_ws
+AV_CONFIG_SENSOR_WORKSPACE=map              # map, vls 또는 워크스페이스 경로
+```
+
+`run_live_1_sensors.sh`, `run_config_app.sh`, `config/live_env.sh`가 시작할 때 이
+파일을 읽으므로 모든 터미널이 같은 워크스페이스를 쓴다. `.env`에 적은 값은 셸
+환경변수나 명령 앞에 붙인 값보다 우선한다.
+
+`AV_CONFIG_SENSOR_WORKSPACE`를 적지 않으면 `map_ws`를 쓰고, 등록되지 않았거나 그
+경로에 워크스페이스가 없으면 `vls_ws`를 쓴다. 루트에 `run_live_1_sensors.sh`와
+`config/live_env.sh`가 모두 있는 디렉터리만 센서 워크스페이스로 인정한다.
 
 ```bash
 # 터미널 1 — 기존 센서 실행
@@ -58,16 +79,15 @@ cd ~/cnvxlns/ROS-GUI-Config-Tool
 웹앱에서는 가상환경의 Python 패키지를 센서 의존성 캐시보다 먼저 읽어
 FastAPI/Pydantic 버전 충돌을 피한다.
 
-`vls_ws`를 사용하려면 **두 터미널 모두** 같은 선택을 전달한다:
+워크스페이스를 바꾸려면 센서와 웹앱을 **먼저 종료한 뒤** `.env`의
+`AV_CONFIG_SENSOR_WORKSPACE`를 `vls`(또는 `map`)로 고치고 둘 다 다시 실행한다.
+`--managed`로 띄운 센서는 `.env`를 고치기 전에 `--stop`으로 내린다. `--stop`은 현재
+선택된 워크스페이스의 서비스만 내리기 때문이다.
 
-```bash
-AV_CONFIG_SENSOR_WORKSPACE=vls ./run_live_1_sensors.sh
-AV_CONFIG_SENSOR_WORKSPACE=vls ./run_config_app.sh
-```
-
-`AV_CONFIG_SENSOR_WORKSPACE=map` 또는 워크스페이스의 절대 경로도 가능하다.
+워크스페이스의 절대 경로를 직접 적어도 되고, 그러면 위의 두 경로 변수는 필요 없다.
 기존 인수와 도메인 변경도 그대로 지원한다. `map_ws`는 `MAP_LIVE_ROS_DOMAIN_ID`,
-`vls_ws`는 `VLS_LIVE_ROS_DOMAIN_ID`를 두 터미널에 동일하게 지정한다.
+`vls_ws`는 `VLS_LIVE_ROS_DOMAIN_ID`를 쓰며, 이것도 `.env`에 적으면 두 터미널에
+똑같이 적용된다.
 
 ```bash
 ./run_live_1_sensors.sh --dry-run          # 장치를 열지 않고 기존 명령 확인
@@ -91,8 +111,7 @@ cd frontend && npm install && npm run build && cd ..
 
 웹에서 Ouster, Velodyne 또는 INS 드라이버 설정을 변경하려면 실행 중인 센서 터미널을 `Ctrl+C`로 종료한 후
 `./run_live_1_sensors.sh --managed`로 시작한다. 기존 터미널 1 스크립트가 사용자
-systemd 서비스에서 실행된다. `vls_ws`를 쓰면 센서와 웹앱 명령 모두에
-`AV_CONFIG_SENSOR_WORKSPACE=vls`를 지정한다.
+systemd 서비스에서 실행된다. 어느 워크스페이스를 쓸지는 여기서도 `.env`를 따른다.
 
 웹앱과 센서 서비스는 `~/av_config/live/` 아래의 워크스페이스·도메인별 설정과
 Git 이력을 공유한다. 초기값은 센서 워크스페이스의 `hardware.yaml`과 터미널 1의
