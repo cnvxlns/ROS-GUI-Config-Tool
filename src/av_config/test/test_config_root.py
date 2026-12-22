@@ -41,6 +41,17 @@ def test_config_root_is_a_copy_with_its_own_history(tmp_path):
     assert [commit.subject for commit in params.log(10)] == ["initial: 기준 설정"]
 
 
+def test_empty_config_root_registers_no_sensor(tmp_path):
+    root = create_config_root(tmp_path / "node", TEMPLATE, empty=True)
+
+    assert ServicesMap.load(root / "services.yaml").all_nodes() == []
+    assert list((root / "schemas").glob("*.yaml"))
+    assert (root / "rules" / "safety.yaml").is_file()
+    params = GitParams(root / "params")
+    assert params.is_repo()
+    assert params.is_clean()
+
+
 def test_existing_config_root_is_not_overwritten(tmp_path):
     root = create_config_root(tmp_path / "av_config", TEMPLATE)
     with pytest.raises(FileExistsError):

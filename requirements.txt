@@ -1,0 +1,6 @@
+# 웹앱의 파이썬 의존성. run_node.sh 가 .venv 에 설치한다.
+# rclpy 와 메시지 타입은 ROS 2 설치본을 쓰므로 여기 적지 않는다.
+fastapi>=0.115
+uvicorn[standard]
+pydantic>=2.9
+ruamel.yaml
