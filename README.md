@@ -32,6 +32,34 @@
 
 ---
 
+## 실차에서 바로 실행하기 (클론 + 스크립트)
+
+ROS 2 Jazzy(Ubuntu 24.04)가 설치된 PC면 된다. 센서 워크스페이스나 `.env` 는 필요 없다.
+
+```bash
+git clone https://github.com/cnvxlns/ROS-GUI-Config-Tool.git
+cd ROS-GUI-Config-Tool
+ROS_DOMAIN_ID=45 ./run_node.sh      # 센서가 쓰는 도메인 번호. 0 이면 생략한다
+```
+
+브라우저: **http://127.0.0.1:8080/** (그 PC 에서만 열린다). `Ctrl+C` 로 종료한다.
+
+웹앱은 `/av_config_app` 노드로 ROS 그래프에 참여한다. 이미 돌고 있는 센서 노드를
+시작하거나 재시작하지 않고, 발견한 노드와 파라미터를 보여준다.
+
+- 처음 한 번은 인터넷이 필요하다. 파이썬 패키지(`.venv`)와 웹 화면을 준비하며 sudo 는
+  쓰지 않는다. pip 나 Node.js 가 없으면 `.cache/` 에 내려받는다. 준비만 하려면
+  `./run_node.sh --setup-only`.
+- 등록된 센서가 없는 상태로 시작하므로 **모든 노드가 조회 전용**이다. 값을 바꾸려면
+  `~/av_config/node/services.yaml` 에 센서를 등록한다([4장](#4-신규-센서가-장착되면)).
+- 노드가 하나도 안 보이면 `ROS_DOMAIN_ID` 와 `RMW_IMPLEMENTATION` 이 센서를 실행한
+  터미널과 같은지 확인한다. 매번 적기 번거로우면 `.env` 에 적는다.
+- 포트가 이미 쓰이면 `AV_CONFIG_PORT=8081 ./run_node.sh`.
+
+아래 `run_config_app.sh` 는 `map_ws`/`vls_ws` 센서의 설정을 웹에서 **변경**할 때 쓴다.
+
+---
+
 ## ROS 2가 설치된 PC에서 기존 실센서 실행
 
 `map_ws` 또는 `vls_ws`가 이미 빌드되어 있으면, 이 프로젝트에서도 기존 **터미널 1**

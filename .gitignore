@@ -19,6 +19,9 @@ src/av_config/av_config/static/
 .ruff_cache/
 .venv-dev/
 
+# run_node.sh 가 내려받은 도구와 설치 완료 표시
+.cache/
+
 # 드라이버가 실행 중에 쓰는 센서 메타데이터 (ouster_ros 가 cwd 에 남긴다)
 *-metadata.json
 
