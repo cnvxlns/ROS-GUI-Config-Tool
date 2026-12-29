@@ -82,7 +82,7 @@ def test_writes_to_the_owning_file_for_node_local_param(workspace: Path):
 
 def test_plan_targets_rejects_node_without_param_files(workspace: Path):
     writer = ParamWriter(ParamStore(workspace))
-    with pytest.raises(Exception, match="parameter file"):
+    with pytest.raises(Exception, match="파라미터 파일"):
         writer.plan_targets("/unknown/node", {"x": 1}, [])
 
 

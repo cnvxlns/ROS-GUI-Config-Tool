@@ -177,7 +177,7 @@ describe('ValueEditor — 타입별 렌더링', () => {
         onChange={noop}
       />,
     )
-    expect(screen.getByText(/선언하지 않았다/)).toBeTruthy()
+    expect(screen.getByText(/선언되지 않은 파라미터/)).toBeTruthy()
   })
 })
 
@@ -199,7 +199,7 @@ describe('ValueEditor — 검증과 비활성화', () => {
     const input = screen.getByRole('spinbutton')
     await userEvent.clear(input)
     await userEvent.type(input, '99')
-    expect(screen.getByText(/허용 범위 1 ~ 10/)).toBeTruthy()
+    expect(screen.getByText(/허용 범위: 1~10/)).toBeTruthy()
     // 99 는 범위 밖이라 전달되지 않는다
     expect(onChange).not.toHaveBeenCalledWith(99)
   })
@@ -218,7 +218,7 @@ describe('ValueEditor — 검증과 비활성화', () => {
     const input = screen.getByRole('textbox')
     await userEvent.clear(input)
     await userEvent.type(input, '1, 2.5')
-    expect(screen.getByText(/정수가 아니다/)).toBeTruthy()
+    expect(screen.getByText(/정수가 아닙니다/)).toBeTruthy()
   })
 
   it('disabled 면 입력이 잠긴다', () => {

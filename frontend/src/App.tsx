@@ -7,6 +7,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useLocation,
 } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { useSafety, useStream } from './api/client'
@@ -15,6 +16,7 @@ import { ChangeSetTray } from './components/ChangeSetTray'
 import { History } from './components/History'
 import { NodeList } from './components/NodeList'
 import { ParamEditor } from './components/ParamEditor'
+import { Sidebar } from './components/Sidebar'
 
 function Shell() {
   const queryClient = useQueryClient()
@@ -32,34 +34,60 @@ function Shell() {
     }
   })
 
+  // 노드 상세(/nodes/...)도 "노드" 탭에 속한다.
+  const inHistory = useLocation({ select: (l) => l.pathname.startsWith('/history') })
+
   return (
     <div className="shell">
       <header className="topbar">
-        <nav className="topbar__nav">
-          <Link to="/" className="brand">
-            AV Config
+        <Link to="/" className="brand">
+          <span className="brand__ros">ROS</span> Config
+        </Link>
+        <nav className="tabs">
+          <Link to="/" className="tab" data-current={!inHistory}>
+            노드
           </Link>
-          <Link to="/history" className="navlink">
+          <Link to="/history" className="tab" data-current={inHistory}>
             이력
           </Link>
         </nav>
         <div className="topbar__status">
-          <span className={`dot ${connected ? 'dot--ok' : 'dot--off'}`} />
-          <span className="small">{connected ? '실시간 연결' : '연결 끊김'}</span>
+          <span className="state">
+            <span className={`mark mark--${connected ? 'on' : 'off'}`} />
+            {connected ? '실시간 연결됨' : '연결 끊김'}
+          </span>
           {safety && (
-            <span className={`badge badge--${safety.apply_allowed ? 'info' : 'danger'}`}>
-              {safety.mode === 'open' ? '안전 게이트 open' : '안전 게이트 enforce'}
+            <span
+              className={safety.apply_allowed ? undefined : 'topbar__locked'}
+              title={safety.reason}
+            >
+              안전 게이트 <span className="mono">{safety.mode}</span>
+              {!safety.apply_allowed && ' · 적용 잠김'}
             </span>
           )}
-          {changeCount > 0 && <span className="badge badge--warn">변경 {changeCount}건</span>}
+          {changeCount > 0 && (
+            // 변경 검토는 본문 맨 아래에 있다. 파라미터가 많으면 보이지 않으므로
+            // 항상 떠 있는 헤더에서 바로 갈 수 있게 한다.
+            <button
+              type="button"
+              className="button button--small button--solid"
+              onClick={() =>
+                document.getElementById('review')?.scrollIntoView({ block: 'end' })
+              }
+            >
+              변경 {changeCount}건 검토
+            </button>
+          )}
         </div>
       </header>
 
-      <main className="content">
-        <Outlet />
-      </main>
-
-      <ChangeSetTray />
+      <div className="layout">
+        {!inHistory && <Sidebar />}
+        <main className={`content${inHistory ? ' content--wide' : ''}`}>
+          <Outlet />
+          <ChangeSetTray />
+        </main>
+      </div>
     </div>
   )
 }
@@ -81,7 +109,8 @@ const nodeRoute = createRoute({
 
 function NodeDetail() {
   const { node } = nodeRoute.useParams()
-  return <ParamEditor node={`/${node}`} />
+  // key: 노드를 옮기면 검색어, 필터, 입력 중이던 글자를 버린다
+  return <ParamEditor key={node} node={`/${node}`} />
 }
 
 const historyRoute = createRoute({

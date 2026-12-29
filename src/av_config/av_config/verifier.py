@@ -123,8 +123,8 @@ class Verifier:
             if readback_via is None:
                 # 스키마 검증이 이를 막지만, 원본 모드 노드에서는 layer 를 모른다.
                 raise VerifyError(
-                    f"{param.name} 은 device 계층인데 readback_via 가 없다. "
-                    "장치 반영 여부를 확인할 수 없다 (명세 §4.4)."
+                    f"device 계층 파라미터({param.name})에 readback_via가 정의되지 않아 "
+                    "장치 반영 여부를 확인할 수 없습니다."
                 )
             return await self._read_from_device(readback_via)
         return await self._read_from_node(node_name, param.name)
@@ -139,7 +139,7 @@ class Verifier:
         except (RosCallTimeout, RosServiceUnavailable) as exc:
             raise VerifyError(f"{fq}/get_parameters 호출 실패: {exc}") from exc
         if not response.values:
-            raise VerifyError(f"{fq} 가 {param} 값을 돌려주지 않았다")
+            raise VerifyError(f"{fq} 노드에서 {param} 파라미터 값을 반환하지 않았습니다.")
         return ReadBack(
             value=param_value_to_python(response.values[0]),
             source=f"{fq}/get_parameters",
@@ -156,7 +156,7 @@ class Verifier:
                 break
         if srv_type is None:
             raise VerifyError(
-                f"{ref.service} 를 그래프에서 찾을 수 없다. 장치 값을 확인할 수 없다."
+                f"ROS 그래프에서 {ref.service} 서비스를 찾을 수 없어 장치 값을 확인할 수 없습니다."
             )
 
         client = await self._driver_client(ref.service, srv_type)
@@ -215,8 +215,8 @@ class Verifier:
             await asyncio.sleep(0.5)
         if msg_type is None:
             raise VerifyError(
-                f"{topic} 의 타입을 {_PUBLISHER_WAIT:.0f}초 안에 알 수 없었다. "
-                "발행자가 없을 수 있다."
+                f"제한 시간({_PUBLISHER_WAIT:.0f}초) 내에 {topic} 토픽의 메시지 타입을 "
+                "확인하지 못했습니다. 발행 노드가 없을 수 있습니다."
             )
 
         counter = {"n": 0}
@@ -263,13 +263,13 @@ def _pick_response_field(response: Any, field_name: str | None) -> Any:
     if field_name is not None:
         if not hasattr(response, field_name):
             raise VerifyError(
-                f"응답에 {field_name} 필드가 없다. 스키마의 readback_via.response_field "
-                "를 확인하라."
+                f"서비스 응답에 {field_name} 필드가 없습니다. 스키마의 "
+                "readback_via.response_field 설정을 확인하세요."
             )
         return getattr(response, field_name)
     fields = list(response.get_fields_and_field_types())
     if not fields:
-        raise VerifyError("응답에 읽을 필드가 없다")
+        raise VerifyError("서비스 응답에 읽을 수 있는 필드가 없습니다.")
     return getattr(response, fields[0])
 
 
@@ -284,14 +284,14 @@ def _walk_json_path(raw: Any, path: str) -> Any:
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise VerifyError(f"응답이 JSON 이 아니다: {exc}") from exc
+            raise VerifyError(f"서비스 응답이 올바른 JSON 형식이 아닙니다: {exc}") from exc
     else:
         data = raw
 
     cleaned = path.lstrip("$").lstrip(".")
     if "[" in cleaned:
         raise VerifyError(
-            f"지원하지 않는 json_path 다: {path}. 점 표기만 쓸 수 있다."
+            f"지원하지 않는 json_path 형식입니다({path}). 점(.) 표기법만 사용할 수 있습니다."
         )
     cursor = data
     for part in cleaned.split("."):
@@ -302,5 +302,5 @@ def _walk_json_path(raw: Any, path: str) -> Any:
         elif isinstance(cursor, list) and part.isascii() and part.isdecimal() and int(part) < len(cursor):
             cursor = cursor[int(part)]
         else:
-            raise VerifyError(f"json_path {path} 의 {part} 를 찾을 수 없다")
+            raise VerifyError(f"json_path({path})에서 '{part}' 항목을 찾을 수 없습니다.")
     return cursor

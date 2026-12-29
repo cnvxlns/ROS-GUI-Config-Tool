@@ -85,7 +85,7 @@ class FakeDiscovery:
     async def collect_params(self, node: str) -> NodeParamsDTO:
         if node in self.unreachable:
             return NodeParamsDTO(
-                node=NodeDTO(name=node, alive=False, unreachable_reason="노드가 실행 중이 아니다"),
+                node=NodeDTO(name=node, alive=False, unreachable_reason="노드가 실행 중이 아닙니다."),
                 params=[],
             )
         return NodeParamsDTO(
@@ -207,7 +207,7 @@ def test_unreachable_node_without_params_is_503_not_404(rig: Rig):
     response = rig.client.get("/api/v1/params/nope/node")
     assert response.status_code in (200, 503)
     if response.status_code == 503:
-        assert "파라미터 서비스에 접근할 수 없다" in response.json()["detail"]
+        assert "파라미터 서비스에 접근할 수 없습니다" in response.json()["detail"]
 
 
 def test_safety_reports_mode_and_permission(rig: Rig):

@@ -5,9 +5,14 @@
  */
 
 import { useState } from 'react'
-import { affectedUnits, globalChanges, useChangeSet } from '../api/changeset'
+import {
+  affectedUnits,
+  globalChanges,
+  useChangeSet,
+  type PendingChange,
+} from '../api/changeset'
 import { useNodes, useSafety, useSubmitChangeSet } from '../api/client'
-import { formatValue, type ChangeSetResult } from '../api/types'
+import { fileName, formatValue, type ChangeSetResult, type ExecutionPlan } from '../api/types'
 import { ChangeSetResultView } from './ChangeSetResultView'
 
 export function ChangeSetTray() {
@@ -21,15 +26,23 @@ export function ChangeSetTray() {
   const { data: snapshot } = useNodes()
   const submit = useSubmitChangeSet()
   const [result, setResult] = useState<ChangeSetResult | null>(null)
+  // 검증이 돌려준 계획. 검증 뒤에 변경을 고치면 더는 맞지 않으므로 대상도 함께 둔다.
+  const [checked, setChecked] = useState<{
+    changes: PendingChange[]
+    plan: ExecutionPlan
+  } | null>(null)
 
   if (changes.length === 0 && result === null) return null
 
-  const units = affectedUnits(changes)
+  const nodes = snapshot?.nodes ?? []
   // 재시작 영향 범위는 unit 단위다. 사용자가 직접 바꾼 노드만 보여주면 실제
   // 중단 범위를 과소평가하게 된다 (§6.1, §8.1).
-  const impactedNodes = (snapshot?.nodes ?? []).filter(
-    (node) => node.unit !== null && units.includes(node.unit),
-  )
+  const plan = checked?.changes === changes ? checked.plan : null
+  const units = plan ? plan.restart_units : affectedUnits(changes, nodes)
+  // 공유 파일 때문에 늘어난 unit 은 검증 전까지 상한이다 (affectedUnits 참고).
+  const atMost = plan === null && units.length > affectedUnits(changes).length ? '최대 ' : ''
+  const nodesOf = (unit: string) => nodes.filter((node) => node.unit === unit)
+  const stopped = units.reduce((sum, unit) => sum + nodesOf(unit).length, 0)
   const globals = globalChanges(changes)
   const applyBlocked = safety ? !safety.apply_allowed : false
   const busy = submit.isPending
@@ -45,6 +58,7 @@ export function ChangeSetTray() {
       {
         onSuccess: (data) => {
           setResult(data)
+          if (data.status === 'dry_run' && data.plan) setChecked({ changes, plan: data.plan })
           // 적용이 끝났으면 보류 목록을 비운다. 거부와 검증만 수행한 경우는 남긴다.
           if (data.status === 'succeeded') clear()
         },
@@ -65,124 +79,144 @@ export function ChangeSetTray() {
   }
 
   return (
-    <aside className="tray">
-      <header className="tray__head">
-        <h3>변경 {changes.length}건</h3>
-        <button type="button" onClick={() => { clear(); setResult(null) }} disabled={busy}>
-          전체 취소
-        </button>
-      </header>
+    <section id="review" className="panel tray" aria-label="변경 검토">
+      {changes.length === 0 ? (
+        <div className="panel__head">
+          <h2>적용 결과</h2>
+          <button
+            type="button"
+            className="button button--small"
+            onClick={() => setResult(null)}
+          >
+            닫기
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="tray__title">
+            <h2>변경 {changes.length}건 검토</h2>
+            {units.length > 0 && (
+              <span className="error strong">적용 시 센서 데이터가 일시 중단됩니다</span>
+            )}
+          </div>
 
-      {changes.length > 0 && (
-        <table className="diff">
-          <thead>
-            <tr>
-              <th>노드 / 파라미터</th>
-              <th>이전</th>
-              <th>이후</th>
-              <th>적용</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {changes.map((change) => (
-              <tr key={`${change.node}:${change.param}`}>
-                <td>
-                  <code className="small">{change.node}</code>
-                  <br />
-                  <strong>{change.param}</strong>
-                </td>
-                <td className="mono">{formatValue(change.before)}</td>
-                <td className="mono strong">{formatValue(change.value)}</td>
-                <td>
-                  <span
-                    className={`badge badge--${change.apply === 'restart' ? 'danger' : 'info'}`}
-                  >
-                    {change.apply}
-                  </span>
-                </td>
-                <td>
+          <div className="tray__columns">
+            <div className="tray__column">
+              <h3>변경 항목</h3>
+              {changes.map((change) => (
+                <div key={`${change.node}:${change.param}`} className="change">
+                  <div>
+                    <span className="mono">{change.param}</span>{' '}
+                    <span className="mono sub">{change.node}</span>
+                    <div className="mono change__values">
+                      <span className="muted">{formatValue(change.before)}</span>
+                      {' → '}
+                      <strong>{formatValue(change.value)}</strong>
+                    </div>
+                  </div>
                   <button
                     type="button"
+                    className="link-button"
+                    aria-label={`${change.param} 되돌리기`}
                     disabled={busy}
                     onClick={() => removeChange(change.node, change.param)}
                   >
-                    ×
+                    되돌리기
                   </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+                </div>
+              ))}
+              {globals.map((change) => (
+                <div key={`${change.node}:${change.param}`} className="tray__global">
+                  <span className="mark mark--warn" />
+                  <span>
+                    전역 설정 파라미터({change.param})입니다.{' '}
+                    {change.file
+                      ? `${fileName(change.file)} 파일을 공유하는 다른 unit에도 적용됩니다.`
+                      : `${change.globalRef} 설정을 공유하는 다른 unit에도 적용됩니다.`}
+                  </span>
+                </div>
+              ))}
+            </div>
 
-      {units.length > 0 && (
-        <div className="panel panel--warn">
-          <h4>재시작 대상 unit {units.length}개</h4>
-          <ul>
-            {units.map((unit) => (
-              <li key={unit}>
-                <code>{unit}</code>
-              </li>
-            ))}
-          </ul>
-          <p>
-            아래 노드 {impactedNodes.length}개가 함께 중단된다. 직접 바꾼 노드만이
-            아니라 같은 unit 의 모든 노드가 내려간다.
-          </p>
-          <ul className="small">
-            {impactedNodes.map((node) => (
-              <li key={node.name}>
-                <code>{node.name}</code>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {globals.length > 0 && (
-        <div className="panel panel--error">
-          <h4>전역 설정 변경 {globals.length}건</h4>
-          <ul className="small">
-            {globals.map((change) => (
-              <li key={`${change.node}:${change.param}`}>
-                <strong>{change.param}</strong> → <code>{change.globalRef}</code>
-              </li>
-            ))}
-          </ul>
-          <p>
-            전역 값은 모든 unit 의 parameter file 에 포함되므로 <strong>센서 스택
-            전체가 일괄 재시작된다.</strong> 전역 값은 노드 간 일관성이 전제이므로
-            순차 재시작으로 중간 상태를 만들지 않는다.
-          </p>
-        </div>
-      )}
-
-      {changes.length > 0 && (
-        <>
-          <label className="tray__comment">
-            코멘트 (감사 로그와 git commit 메시지에 들어간다)
-            <input
-              type="text"
-              value={comment}
-              placeholder="변경 이유"
-              disabled={busy}
-              onChange={(e) => setComment(e.target.value)}
-            />
-          </label>
+            <div className="tray__column">
+              {units.length > 0 ? (
+                <>
+                  <h3>
+                    재시작 대상 unit {atMost}
+                    {units.length}개 · 중단 노드 {atMost}
+                    {stopped}개
+                  </h3>
+                  {units.map((unit) => (
+                    <div key={unit} className="mono">
+                      <div className="tray__unit">{unit}</div>
+                      {nodesOf(unit).map((node) => (
+                        <div key={node.name} className="tray__node">
+                          {node.name}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                  {atMost && (
+                    <p className="small muted">
+                      공유 파일을 사용하는 모든 unit을 포함한 수치입니다. 검증만 실행하면
+                      실제 재시작 대상 unit만 추려집니다.
+                    </p>
+                  )}
+                  <p className="small muted">
+                    적용에 실패하면 이전 commit으로 자동 롤백하고 unit을 재시작합니다.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h3>재시작 대상 unit 없음</h3>
+                  <p className="small muted">노드 중단 없이 적용됩니다.</p>
+                </>
+              )}
+            </div>
+          </div>
 
           <div className="tray__actions">
-            <button type="button" onClick={() => send(true)} disabled={busy}>
-              검증만 (dry run)
+            <label className="tray__comment">
+              <span>변경 사유</span>
+              <input
+                type="text"
+                value={comment}
+                placeholder="변경 사유 입력 (선택)"
+                disabled={busy}
+                onChange={(e) => setComment(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                clear()
+                setResult(null)
+              }}
+            >
+              변경 취소
             </button>
             <button
               type="button"
-              className="apply-button"
+              className="button button--strong"
+              onClick={() => send(true)}
+              disabled={busy}
+            >
+              검증만 실행
+            </button>
+            <button
+              type="button"
+              className={`button ${units.length > 0 ? 'button--danger' : 'button--solid'}`}
               onClick={() => send(false)}
               disabled={busy || applyBlocked}
-              title={applyBlocked ? (safety?.reason ?? '적용이 잠겨 있다') : undefined}
+              title={applyBlocked ? (safety?.reason ?? '적용이 잠겨 있습니다') : undefined}
             >
-              {busy ? '적용 중…' : '적용'}
+              {busy
+                ? '처리 중…'
+                : units.length > 0
+                  ? `unit ${atMost}${units.length}개 재시작 후 적용`
+                  : '적용'}
             </button>
           </div>
           {applyBlocked && <p className="error small">{safety?.reason}</p>}
@@ -190,6 +224,6 @@ export function ChangeSetTray() {
       )}
 
       <ChangeSetResultView result={result} liveStage={busy ? liveStage : null} />
-    </aside>
+    </section>
   )
 }

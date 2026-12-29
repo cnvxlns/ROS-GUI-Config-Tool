@@ -55,37 +55,37 @@ def check_type(param: ParamDTO, value: Any) -> str | None:
 
     if ptype == ParamType.NOT_SET:
         return (
-            "노드가 이 파라미터를 선언하지 않았다. YAML 에 써도 적용되지 않으므로 "
-            "드라이버를 먼저 고쳐야 한다."
+            "노드에 선언되지 않은 파라미터입니다. YAML에 저장해도 적용되지 않으므로 "
+            "드라이버를 먼저 수정해야 합니다."
         )
 
     if ptype in _SCALAR_TYPES:
         allowed = _SCALAR_TYPES[ptype]
         # bool 은 int 의 하위 타입이므로 명시적으로 걸러낸다
         if ptype != ParamType.BOOL and isinstance(value, bool):
-            return f"bool 은 {_name(ptype)} 자리에 올 수 없다"
+            return f"{_name(ptype)} 타입에 bool 값을 지정할 수 없습니다."
         if not isinstance(value, allowed):
-            return f"{_name(ptype)} 이어야 하는데 {type(value).__name__} 이 왔다"
+            return f"{_name(ptype)} 타입이어야 합니다(입력값: {type(value).__name__})."
         if ptype == ParamType.DOUBLE and not _valid_double(value):
-            return "유한한 실수 범위를 벗어났다"
+            return "유한한 실수 범위를 벗어났습니다."
         return None
 
     if ptype in _ARRAY_ELEMENT_TYPES:
         if not isinstance(value, (list, tuple)):
-            return f"{_name(ptype)} 이어야 하는데 배열이 아니다"
+            return f"{_name(ptype)} 타입이어야 하지만 배열이 아닙니다."
         allowed = _ARRAY_ELEMENT_TYPES[ptype]
         for index, item in enumerate(value):
             if ptype != ParamType.BOOL_ARRAY and isinstance(item, bool):
-                return f"[{index}] 에 bool 이 올 수 없다"
+                return f"[{index}] 항목에 bool 값을 지정할 수 없습니다."
             if not isinstance(item, allowed):
-                return f"[{index}] 가 {type(item).__name__} 이다"
+                return f"[{index}] 항목의 타입이 올바르지 않습니다({type(item).__name__})."
             if ptype == ParamType.DOUBLE_ARRAY and not _valid_double(item):
-                return f"[{index}] 가 유한한 실수 범위를 벗어났다"
+                return f"[{index}] 항목이 유한한 실수 범위를 벗어났습니다."
             if ptype == ParamType.BYTE_ARRAY and not 0 <= int(item) <= 255:
-                return f"[{index}] 가 바이트 범위(0~255)를 벗어났다"
+                return f"[{index}] 항목이 바이트 범위(0~255)를 벗어났습니다."
         return None
 
-    return f"알 수 없는 파라미터 타입 {ptype}"
+    return f"지원하지 않는 파라미터 타입입니다({ptype})."
 
 
 def check_range(param: ParamDTO, value: Any) -> str | None:
@@ -94,7 +94,7 @@ def check_range(param: ParamDTO, value: Any) -> str | None:
     if rng is None or not isinstance(value, (int, float)) or isinstance(value, bool):
         return None
     if value < rng.from_value or value > rng.to_value:
-        return f"허용 범위 {rng.from_value} ~ {rng.to_value} 를 벗어났다"
+        return f"허용 범위({rng.from_value}~{rng.to_value})를 벗어났습니다."
     return None
 
 
@@ -103,7 +103,7 @@ def check_enum(param: ParamDTO, value: Any) -> str | None:
     if not param.enum_values:
         return None
     if str(value) not in param.enum_values:
-        return f"허용 값이 아니다. 가능한 값: {', '.join(param.enum_values)}"
+        return f"허용되지 않는 값입니다. 허용 값: {', '.join(param.enum_values)}"
     return None
 
 
@@ -114,7 +114,7 @@ def check_named_rules(param: ParamDTO, value: Any, checks: list[str]) -> list[st
         func = CHECKS.get(name)
         if func is None:
             _log.error("스키마가 알 수 없는 check 를 참조한다: %s", name)
-            reasons.append(f"알 수 없는 검증 규칙 {name}")
+            reasons.append(f"알 수 없는 검증 규칙입니다: {name}")
             continue
         reason = func(value)
         if reason:
@@ -146,11 +146,11 @@ class SafetyGate:
         파라미터별 판정은 blocks() 가 한다.
         """
         if self._driving is True:
-            return "주행 중이다. 잠긴 파라미터는 적용할 수 없다."
+            return "차량이 주행 중입니다. 주행 중 잠금 파라미터는 적용할 수 없습니다."
         if self._driving is None and self.rules.mode is SafetyMode.ENFORCE:
             return (
-                "차량 상태를 알 수 없다. enforce 모드에서는 잠금으로 간주한다 "
-                "(fail-safe)."
+                "차량 상태를 확인할 수 없습니다. enforce 모드에서는 안전을 위해 적용이 "
+                "잠깁니다(fail-safe)."
             )
         return None
 
@@ -160,14 +160,14 @@ class SafetyGate:
             return None
 
         if self._driving is True:
-            return "주행 중이다. 이 파라미터는 주행 중 변경이 금지되어 있다."
+            return "차량이 주행 중입니다. 이 파라미터는 주행 중 변경할 수 없습니다."
 
         if self._driving is None:
             if self.rules.mode is SafetyMode.ENFORCE:
                 # 차량 상태를 알 수 없으면 잠금으로 간주한다 (fail-safe)
                 return (
-                    "차량 상태를 알 수 없다. enforce 모드에서는 잠금으로 간주한다 "
-                    "(fail-safe)."
+                    "차량 상태를 확인할 수 없습니다. enforce 모드에서는 안전을 위해 적용이 "
+                    "잠깁니다(fail-safe)."
                 )
             _log.warning(
                 "safety.mode=open: 차량 상태를 모르는 채로 %s 적용을 허용한다",
@@ -194,7 +194,7 @@ def validate(
                 ValidationIssue(
                     node=node,
                     code=IssueCode.UNKNOWN_NODE,
-                    message="수집된 노드가 아니다. services.yaml 등록과 노드 상태를 확인하라.",
+                    message="수집된 노드가 아닙니다. services.yaml 등록 여부와 노드 상태를 확인하세요.",
                 )
             )
             continue
@@ -206,7 +206,7 @@ def validate(
                     node=node,
                     param=request.param,
                     code=IssueCode.UNKNOWN_PARAM,
-                    message="노드가 선언하지 않은 파라미터다.",
+                    message="노드에 선언되지 않은 파라미터입니다.",
                 )
             )
             continue
@@ -217,7 +217,7 @@ def validate(
                     node=node,
                     param=param.name,
                     code=IssueCode.READ_ONLY,
-                    message="드라이버가 read_only 로 선언한 값이다.",
+                    message="드라이버에서 read_only로 선언된 파라미터입니다.",
                 )
             )
             continue
@@ -228,7 +228,7 @@ def validate(
                     node=node,
                     param=param.name,
                     code=IssueCode.FORBIDDEN_TIER,
-                    message=f"{param.tier.value} 등급은 {role.value} 역할이 바꿀 수 없다.",
+                    message=f"{role.value} 권한으로는 {param.tier.value} 등급 파라미터를 변경할 수 없습니다.",
                 )
             )
             continue

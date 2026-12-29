@@ -5,18 +5,21 @@ import { useHistory } from '../api/client'
 export function History() {
   const { data, isLoading, error } = useHistory()
 
-  if (isLoading) return <p className="muted">이력을 읽는 중…</p>
-  if (error) return <p className="error">{String(error)}</p>
+  if (isLoading) return <p className="muted">변경 이력을 불러오는 중입니다…</p>
+  if (error) return <p className="error">변경 이력을 불러오지 못했습니다: {String(error)}</p>
   if (!data) return null
 
   return (
-    <div className="stack">
+    <>
+      <div className="page-head">
+        <h1>변경 이력</h1>
+        <p>롤백과 복원도 새 commit으로 기록되므로 이전 이력이 유지됩니다.</p>
+      </div>
+
       {!data.clean && (
-        <div className="panel panel--warn">
-          <h3>커밋되지 않은 변경 {data.dirty_files.length}건</h3>
-          <p>
-            Config App 밖에서 parameter file 이 수정됐다. 적용 전에 확인이 필요하다.
-          </p>
+        <section className="panel panel--warn">
+          <h2>커밋되지 않은 변경 파일 {data.dirty_files.length}건</h2>
+          <p>외부에서 파라미터 파일이 수정되었습니다. 설정을 적용하기 전에 변경 내용을 확인하세요.</p>
           <ul className="small">
             {data.dirty_files.map((file) => (
               <li key={file}>
@@ -24,40 +27,37 @@ export function History() {
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
 
-      <section className="panel">
-        <h2>변경 이력</h2>
-        <p className="muted small">
-          롤백과 복원도 새 commit 으로 쌓이므로 아무 기록도 사라지지 않는다.
+      {data.commits.length === 0 ? (
+        <p className="muted">
+          변경 이력이 없습니다. params/ 디렉터리가 git 저장소로 초기화되었는지 확인하세요.
         </p>
-        <table className="diff">
-          <thead>
-            <tr>
-              <th>시각</th>
-              <th>사용자</th>
-              <th>내용</th>
-              <th>commit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.commits.map((commit) => (
-              <tr key={commit.sha}>
-                <td className="small">{new Date(commit.when).toLocaleString('ko-KR')}</td>
-                <td className="small">{commit.author}</td>
-                <td>{commit.subject}</td>
-                <td>
-                  <code className="small">{commit.sha.slice(0, 10)}</code>
-                </td>
+      ) : (
+        <div className="table-scroll">
+          <table className="table table--history">
+            <thead>
+              <tr>
+                <th scope="col">시각</th>
+                <th scope="col">내용</th>
+                <th scope="col">사용자</th>
+                <th scope="col">commit</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {data.commits.length === 0 && (
-          <p className="muted">아직 기록이 없다. params/ 가 git 저장소인지 확인하라.</p>
-        )}
-      </section>
-    </div>
+            </thead>
+            <tbody>
+              {data.commits.map((commit) => (
+                <tr key={commit.sha}>
+                  <td className="nowrap">{new Date(commit.when).toLocaleString('ko-KR')}</td>
+                  <td>{commit.subject}</td>
+                  <td>{commit.author}</td>
+                  <td className="mono muted">{commit.sha.slice(0, 10)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   )
 }

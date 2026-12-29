@@ -6,12 +6,12 @@
  */
 
 import { create } from 'zustand'
-import type { ApplyMethod, ParamValue } from './types'
+import type { ApplyMethod, NodeDTO, ParamValue } from './types'
 
 export interface PendingChange {
   node: string
   param: string
-  /** 현재 런타임/저장값. diff 표시에 쓴다. */
+  /** 바꾸기 전 값. 보통 저장값이고, YAML 에 없으면 런타임값이다. diff 표시에 쓴다. */
   before: ParamValue
   value: ParamValue
   apply: ApplyMethod
@@ -19,6 +19,8 @@ export interface PendingChange {
   unit: string | null
   /** 전역 설정 키. 값이 있으면 변경이 센서 스택 전체에 번진다 (§6.1 전역 변경 처리). */
   globalRef: string | null
+  /** 이 값이 쓰일 parameter file. 여러 unit 이 공유하면 재시작 범위가 넓어진다. */
+  file?: string | null
 }
 
 interface ChangeSetState {
@@ -83,11 +85,28 @@ export function globalChanges(changes: PendingChange[]): PendingChange[] {
   return changes.filter((change) => change.globalRef !== null)
 }
 
-/** change set 이 건드리는 unit 목록. 재시작 영향 범위의 기준이다 (§6.1). */
-export function affectedUnits(changes: PendingChange[]): string[] {
+/**
+ * change set 이 재시작할 unit 목록 (§6.1). 백엔드 planner 와 같은 규칙이다.
+ *
+ * 여러 unit 이 공유하는 파일(global.yaml)을 고치면 그 unit 들도 재시작된다. 백엔드는
+ * 그중 파라미터를 선언하지 않은 노드의 unit 을 빼지만 화면은 선언 여부를 모른다.
+ * 그래서 이 목록은 상한이다. 정확한 목록은 검증(dry run)이 돌려주는 plan 에 있다.
+ */
+export function affectedUnits(changes: PendingChange[], nodes: NodeDTO[] = []): string[] {
   const units = new Set<string>()
   for (const change of changes) {
     if (change.apply === 'restart' && change.unit) units.add(change.unit)
+    for (const unit of unitsSharing(change.file, nodes)) units.add(unit)
   }
   return [...units].sort()
+}
+
+/** 파일을 함께 쓰는 unit 들. 한 unit 만 쓰는 파일이면 비어 있다. */
+function unitsSharing(file: string | null | undefined, nodes: NodeDTO[]): string[] {
+  if (!file) return []
+  const owners = new Set<string>()
+  for (const node of nodes) {
+    if (node.unit && node.param_files.includes(file)) owners.add(node.unit)
+  }
+  return owners.size > 1 ? [...owners] : []
 }

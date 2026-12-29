@@ -13,7 +13,9 @@ import { OnboardingForm } from './OnboardingForm'
 export function OnboardingPanel({ node }: { node: NodeDTO }) {
   // 완전히 등록된 노드에는 띄우지 않는다
   const needed = !node.registered || node.schema_driver === null
-  const [open, setOpen] = useState(!node.registered)
+  // 등록은 위의 버튼 하나로 끝난다. 이 초안은 자동 등록이 안 되거나 설명·허용값까지
+  // 정의할 때만 쓰므로 접어 둔다. 펼쳐 두면 TODO 수십 개가 필수로 읽힌다.
+  const [open, setOpen] = useState(false)
   const [choices, setChoices] = useState<OnboardingChoices>({})
 
   // 아무것도 고르지 않았으면 GET 을 쓴다. 빈 POST 와 결과가 같지만, 폼을 열지
@@ -33,35 +35,38 @@ export function OnboardingPanel({ node }: { node: NodeDTO }) {
   if (!needed) return null
 
   return (
-    <section className={`panel ${node.registered ? 'panel--warn' : 'panel--error'}`}>
-      <div className="onboarding__head">
-        <h3>
-          {node.registered
-            ? '스키마가 없는 노드다'
-            : 'services.yaml 에 등록되지 않은 노드다'}
-        </h3>
-        <button type="button" onClick={() => setOpen((v) => !v)}>
-          {open ? '접기' : '등록 방법 보기'}
+    <section className="panel onboarding">
+      <div className="panel__head">
+        <h2>
+          고급 (선택): {node.registered ? '스키마 추가' : '직접 등록 및 스키마 작성'}
+        </h2>
+        <button
+          type="button"
+          className="button button--small"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? '접기' : '설정 초안 보기'}
         </button>
       </div>
 
       <p>
         {node.registered ? (
           <>
-            모든 파라미터가 <code>restart</code> / <code>engineer</code> 로 간주되고,
-            장치 계층 반영 여부를 검증할 수 없다. 스키마를 추가하면 적용 방식과 등급이
-            정확해진다.
+            스키마가 없어도 값을 편집하고 적용할 수 있습니다. 다만 모든 파라미터가{' '}
+            <code>restart</code> / <code>engineer</code>로 간주되며, 장치 계층의 반영 여부를
+            검증할 수 없습니다. 스키마를 추가하면 적용 방식과 등급이 정확하게 반영됩니다.
           </>
         ) : (
           <>
-            변경을 저장할 parameter file 이 없어 <strong>이 노드는 읽기 전용이다.</strong>{' '}
-            아래 초안으로 등록하면 편집할 수 있다.
+            상단의 <strong>노드 등록</strong>만으로 편집할 수 있습니다. 자동 등록이
+            불가능하거나 설명과 허용값을 함께 정의하려는 경우에만 이 초안을 사용하세요.
           </>
         )}
       </p>
 
-      {open && isLoading && <p className="muted">초안을 만드는 중…</p>}
-      {open && error && <p className="error">초안 생성 실패: {String(error)}</p>}
+      {open && isLoading && <p className="muted">설정 초안을 생성하는 중입니다…</p>}
+      {open && error && <p className="error">설정 초안을 생성하지 못했습니다: {String(error)}</p>}
       {open && data && (
         <OnboardingBody data={data} choices={choices} onChange={setChoices} />
       )}
@@ -98,7 +103,7 @@ function OnboardingBody({
       )}
 
       <div>
-        <h4>절차 (명세 §12.2)</h4>
+        <h3>등록 절차</h3>
         <ol className="onboarding__steps">
           {data.steps.map((step) => (
             <li key={step.number} className={`step step--${stateOf(step.done)}`}>
@@ -113,7 +118,7 @@ function OnboardingBody({
           ))}
         </ol>
         <p className="small muted">
-          · 표시는 Config App 이 판단할 수 없는 단계다. 사람이 확인해야 한다.
+          · 표시 단계는 자동으로 확인할 수 없으므로 직접 확인하세요.
         </p>
       </div>
 
@@ -126,39 +131,39 @@ function OnboardingBody({
       />
 
       {data.todo_count > 0 ? (
-        <p className="draft__warning">
-          채우지 않은 자리가 {data.todo_count}개 남았다. 이대로 붙여 넣으면 스키마
-          로드가 거부되거나, 적용 방식이 틀린 채로 "적용됨"이 표시된다.
+        <p className="notice">
+          입력하지 않은 항목(TODO)이 {data.todo_count}개 남아 있습니다. 이 상태로 적용하면
+          스키마 로드가 거부되거나 잘못된 적용 방식으로 처리될 수 있습니다.
         </p>
       ) : (
         <p className="small muted">
-          채워야 할 자리를 모두 채웠다. 아래 초안을 그대로 쓸 수 있다.
+          필수 항목을 모두 입력했습니다. 아래 초안을 그대로 사용할 수 있습니다.
         </p>
       )}
 
       <Draft
-        title="1. services.yaml 에 등록"
+        title="1. services.yaml 등록"
         filename="services.yaml"
-        hint={`subsystems: 아래에 붙여 넣는다`}
+        hint="subsystems: 하위에 추가하세요."
         content={data.services_snippet}
       />
       <Draft
-        title="2. parameter file 생성"
+        title="2. 파라미터 파일 생성"
         filename={data.param_file.split('/').pop() ?? 'params.yaml'}
-        hint={`config/${data.param_file} 로 저장한다`}
+        hint={`config/${data.param_file} 경로에 저장하세요.`}
         content={data.param_file_draft}
       />
       <Draft
-        title="3. 스키마 작성"
+        title="3. 스키마 파일 작성"
         filename={data.schema_file.split('/').pop() ?? 'schema.yaml'}
-        hint={`config/${data.schema_file} 로 저장하고 TODO 를 채운다`}
+        hint={`config/${data.schema_file} 경로에 저장한 뒤 TODO 항목을 입력하세요.`}
         content={data.schema_draft}
-        warning="layer / apply / tier 는 ROS 가 알려줄 수 없다. 드라이버 문서와 장치 명세를 보고 채워야 한다."
+        warning="layer / apply / tier는 ROS에서 자동으로 수집할 수 없습니다. 드라이버 문서와 장치 명세를 참고해 직접 입력하세요."
       />
 
       <p className="small muted">
-        초안을 반영한 뒤 노드 목록에서 새로고침하면 매핑 모드로 바뀐다. systemd 유닛과
-        launch 파일은 별도로 만들어야 한다.
+        초안을 반영한 뒤 노드 목록을 새로고침하면 매핑 모드로 전환됩니다. systemd unit과
+        launch 파일은 별도로 작성해야 합니다.
       </p>
     </div>
   )
@@ -215,19 +220,19 @@ function Draft({
         </div>
         <div className="draft__actions">
           {todoCount > 0 && (
-            <span className="badge badge--warn" title="사람이 채워야 하는 자리">
+            <span className="todo-count" title="직접 입력이 필요한 항목">
               TODO {todoCount}
             </span>
           )}
-          <button type="button" onClick={copy}>
+          <button type="button" className="button button--small" onClick={copy}>
             {copied ? '복사됨' : '복사'}
           </button>
-          <button type="button" onClick={download}>
-            내려받기
+          <button type="button" className="button button--small" onClick={download}>
+            다운로드
           </button>
         </div>
       </div>
-      {warning && <p className="draft__warning">{warning}</p>}
+      {warning && <p className="notice">{warning}</p>}
       <pre className="draft__code">
         <code>{content}</code>
       </pre>

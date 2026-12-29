@@ -109,11 +109,11 @@ class ParamSchema(BaseModel):
         # 그대로 돌아오므로 장치가 값을 거부·보정한 경우를 감지할 수 없다.
         if self.layer is Layer.DEVICE and self.readback_via is None:
             raise ValueError(
-                "layer: device 파라미터는 readback_via 가 필수다 (명세 §4.4)"
+                "layer: device 파라미터에는 readback_via 설정이 필수입니다."
             )
         if self.apply is ApplyMethod.RECONFIGURE and self.apply_via is None:
             raise ValueError(
-                "apply: reconfigure 파라미터는 apply_via 가 필수다 (명세 §4.4)"
+                "apply: reconfigure 파라미터에는 apply_via 설정이 필수입니다."
             )
         return self
 
@@ -187,6 +187,10 @@ class Subsystem(BaseModel):
     nodes: list[str]
     restart_companions: list[str] = Field(default_factory=list)
     topics: list[TopicExpectation] = Field(default_factory=list)
+    # 드라이버가 param_files[0] 을 --params-file 로 직접 읽는 구성인지. 화면에서 등록한
+    # 노드에 켜지고, 읽지 않으면 적용을 막는다 (registration.py). run_live_1_sensors.sh
+    # 처럼 값을 다른 파일로 옮겨 넘기는 구성은 켜지 않는다.
+    check_param_link: bool = False
 
 
 class ServicesFile(BaseModel):
@@ -486,3 +490,48 @@ class OnboardingDTO(BaseModel):
 
     steps: list[OnboardingStepDTO] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------
+# 반자동 등록 (§12.2)
+# --------------------------------------------------------------------------
+
+
+class UnitCandidateDTO(BaseModel):
+    """노드를 띄운 것으로 확인된 systemd 유닛."""
+
+    unit: str
+    scope: Literal["system", "user"]
+    # False 면 실행 파일 이름으로 추정한 것이다. 사람이 한 번 더 봐야 한다.
+    exact: bool
+    pid: int
+    # 유닛을 재시작하면 함께 멈추는 다른 노드
+    also_restarts: list[str] = Field(default_factory=list)
+    blocked_reason: str | None = None
+    warning: str | None = None
+
+
+class RegistrationDTO(BaseModel):
+    node: str
+    registered: bool
+    subsystem: str
+    param_file: str  # 절대 경로. launch 에 그대로 적을 수 있어야 한다
+    param_count: int
+    topics: list[str] = Field(default_factory=list)
+    units: list[UnitCandidateDTO] = Field(default_factory=list)
+    # 드라이버가 지금 읽고 있는 parameter file
+    driver_param_files: list[str] = Field(default_factory=list)
+    # param_file 을 읽는지. None 이면 프로세스를 찾지 못해 모른다
+    reads_param_file: bool | None = None
+    check_param_link: bool = False
+    can_register: bool = False
+    blockers: list[str] = Field(default_factory=list)
+
+
+class RegistrationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    unit: str
+    confirm_restart: bool = False
+    # 적용 후 데이터가 다시 나오는지 확인할 토픽
+    topics: list[str] = Field(default_factory=list)

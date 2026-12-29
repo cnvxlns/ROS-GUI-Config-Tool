@@ -52,6 +52,8 @@ from av_config.models import (  # noqa: E402
     ValueRange,
 )
 from av_config.paramdto import build_param_dto, undeclared_param_dto  # noqa: E402
+from av_config.nodeproc import NodeProcess  # noqa: E402
+from av_config.registration import Registrar  # noqa: E402
 from av_config.schema import SchemaRegistry  # noqa: E402
 from av_config.services_map import ServicesMap  # noqa: E402
 from av_config.store import ParamStore, values_equal  # noqa: E402
@@ -189,7 +191,7 @@ class FakeDiscovery:
             display_mode="mapped" if schema else "raw",
             schema_driver=schema.driver if schema else None,
             downstream=DOWNSTREAM.get(node, []),
-            unreachable_reason=None if alive else "노드가 실행 중이 아니다",
+            unreachable_reason=None if alive else "노드가 실행 중이 아닙니다.",
         )
 
         params: list[ParamDTO] = []
@@ -241,8 +243,13 @@ class FakeDiscovery:
 class FakeApplier:
     """적용된 값을 RUNTIME 에 반영한다. 그래서 적용 후 화면이 실제로 바뀐다."""
 
+    systemctl_scope = "system"
+
     def __init__(self) -> None:
         self.log: list[str] = []
+
+    async def unit_file(self, unit: str) -> str:
+        return f"/etc/systemd/system/{unit}"
 
     async def set_parameters(self, node: str, payload: dict[str, Any]) -> dict[str, Any]:
         for name, (ptype, value) in payload.items():
@@ -255,9 +262,32 @@ class FakeApplier:
         self.log.append(f"{ref.service} <- {value!r}")
         _log.info("[가짜] 드라이버 서비스 %s", self.log[-1])
 
+    async def check_restart_units(self, units: list[str]) -> None:
+        return None
+
     async def restart_units(self, units: list[str]) -> None:
         self.log.append(f"systemctl restart {' '.join(units)}")
         _log.info("[가짜] %s", self.log[-1])
+
+
+class FakeLocator:
+    """신규 센서가 systemd 유닛으로 떠 있고 등록될 파일을 이미 읽는 것처럼 답한다."""
+
+    def __init__(self, root: Path) -> None:
+        self._file = root / "params" / "gnss_imu.yaml"
+
+    def processes(self) -> list[NodeProcess]:
+        if NEW_SENSOR_NODE not in RUNTIME:
+            return []
+        return [
+            NodeProcess(
+                4242, NEW_SENSOR_NODE, "/opt/ros/lib/gnss_imu/driver",
+                (self._file,), "gnss-imu.service", "system",
+            )
+        ]
+
+    def own_unit(self) -> str | None:
+        return None
 
 
 class FakeVerifier:
@@ -413,19 +443,23 @@ def main() -> None:
         gate = SafetyGate(safety)
         discovery = FakeDiscovery(store, schemas, services)
 
+        applier = FakeApplier()
+        registrar = Registrar(
+            workspace, discovery, services, store, git, applier, FakeLocator(workspace)
+        )
         runner = ChangeSetRunner(
             discovery=discovery,
             services=services,
             schemas=schemas,
             store=store,
             git=git,
-            applier=FakeApplier(),
+            applier=applier,
             verifier=FakeVerifier(store, services),
             gate=gate,
         )
 
         static_dir = REPO / "src" / "av_config" / "av_config" / "static"
-        app = build_app(discovery, safety, gate, runner, git, static_dir)
+        app = build_app(discovery, safety, gate, runner, git, static_dir, registrar)
 
         import uvicorn
 

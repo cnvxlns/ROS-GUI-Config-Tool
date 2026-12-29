@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .changesets import ChangeSetRunner
-from .errors import ChangeSetBusy
+from .errors import ApplyError, ChangeSetBusy
 from .gitparams import GitError, GitParams
 from .models import (
     ChangeSetRequest,
@@ -26,6 +26,8 @@ from .models import (
     OnboardingChoicesDTO,
     OnboardingDTO,
     OnboardingStepDTO,
+    RegistrationDTO,
+    RegistrationRequest,
     Role,
     SafetyMode,
     SafetyRules,
@@ -43,6 +45,7 @@ from .onboarding import (
     subsystem_name,
     unit_name,
 )
+from .registration import Registrar, RegistrationError
 from .store import normalize_node_name
 from .validator import SafetyGate
 
@@ -127,6 +130,7 @@ def build_router(
     runner: ChangeSetRunner,
     git: GitParams,
     hub: StreamHub,
+    registrar: Registrar | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
@@ -162,9 +166,9 @@ def build_router(
             "apply_allowed": locked is None,
             "reason": locked
             or (
-                "safety.mode=open (개발 모드). 적용마다 경고를 남긴다."
+                "safety.mode=open(개발 모드)입니다. 적용 시마다 경고 로그가 기록됩니다."
                 if safety.mode is SafetyMode.OPEN
-                else "차량이 정차 상태다."
+                else "차량이 정차 상태입니다."
             ),
             "vehicle_state_topic": safety.vehicle_state.topic or None,
             "vehicle_state_known": gate.state_known,
@@ -219,24 +223,24 @@ def build_router(
         notes: list[str] = []
         if not dto.alive:
             notes.append(
-                "노드가 실행 중이 아니다. 초안은 parameter file 에 남아 있는 값만 "
-                "반영한다. 장치를 연결하고 노드를 띄운 뒤 다시 받는 편이 정확하다."
+                "노드가 실행 중이 아니므로 파라미터 파일에 저장된 값만 초안에 반영됩니다. "
+                "장치를 연결하고 노드를 실행한 뒤 다시 생성하는 것을 권장합니다."
             )
         if dto.registered and dto.schema_driver is None:
             notes.append(
-                "services.yaml 에는 등록됐지만 스키마가 없다. 모든 파라미터가 "
-                "restart / engineer 로 간주되고, device 계층 검증을 할 수 없다."
+                "services.yaml에는 등록되어 있으나 매칭된 스키마가 없습니다. 모든 파라미터가 "
+                "restart / engineer로 간주되며 device 계층 검증을 수행할 수 없습니다."
             )
         if not dto.registered:
             notes.append(
-                "services.yaml 에 없어 변경을 저장할 곳이 없다. 등록 전까지 "
-                "이 노드는 읽기 전용이다."
+                "services.yaml에 등록되지 않아 변경 사항을 저장할 파일이 없습니다. "
+                "등록 전까지 이 노드는 읽기 전용입니다."
             )
         if not services:
             notes.append(
-                "표준 파라미터 서비스 외에 드라이버 전용 서비스가 보이지 않는다. "
-                "reconfigure 적용과 device 계층 read-back 을 쓸 수 없으므로 "
-                "드라이버 수정이 필요할 수 있다 (§12.1-4, §12.1-5)."
+                "표준 파라미터 서비스 외에 드라이버 전용 서비스가 감지되지 않았습니다. "
+                "reconfigure 적용 및 device 계층 반영 확인을 사용할 수 없으므로 "
+                "드라이버 수정이 필요할 수 있습니다."
             )
 
         steps = build_steps(
@@ -298,6 +302,68 @@ def build_router(
             notes=notes,
         )
 
+    # ------------------------------------------------------------------ 등록
+
+    def _registrar() -> Registrar:
+        if registrar is None:
+            raise HTTPException(
+                status_code=503, detail="이 서버에서는 노드 등록 기능을 사용할 수 없습니다."
+            )
+        return registrar
+
+    @router.get("/registration/{node:path}", response_model=RegistrationDTO)
+    async def registration(node: str) -> RegistrationDTO:
+        """등록에 쓸 유닛과 parameter file, 등록을 막는 사유 (§12.2)."""
+        return await _registrar().inspect(node)
+
+    @router.post("/registration/{node:path}", response_model=RegistrationDTO)
+    async def register(
+        node: str,
+        request: RegistrationRequest,
+        x_av_role: str | None = Header(default=None),
+        x_av_user: str | None = Header(default=None),
+    ) -> RegistrationDTO:
+        """parameter file 과 services.yaml 에 노드를 등록한다. 재시작하지 않는다."""
+        role, author = _identity(x_av_role, x_av_user)
+        if role not in (Role.ENGINEER, Role.ADMIN):
+            raise HTTPException(
+                status_code=403, detail="노드 등록은 engineer 이상 권한이 필요합니다."
+            )
+        if runner.busy is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="설정 적용이 진행 중입니다. 완료된 뒤 다시 시도하세요.",
+            )
+        try:
+            return await _registrar().register(node, request, author)
+        except RegistrationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.post("/link/{node:path}", response_model=RegistrationDTO)
+    async def link(
+        node: str,
+        x_av_role: str | None = Header(default=None),
+        x_av_user: str | None = Header(default=None),
+    ) -> RegistrationDTO:
+        """등록한 노드의 유닛을 재시작해 parameter file 을 읽게 하고, 읽는지 확인한다."""
+        role, author = _identity(x_av_role, x_av_user)
+        if role not in (Role.ENGINEER, Role.ADMIN):
+            raise HTTPException(
+                status_code=403, detail="unit 재시작은 engineer 이상 권한이 필요합니다."
+            )
+        reg = _registrar()
+        try:
+            unit = reg.unit_to_link(node)
+            _log.info("%s 가 %s 를 재시작해 %s 를 연결한다", author, unit, node)
+            await runner.restart_unit(unit)
+            return await reg.wait_linked(node)
+        except ChangeSetBusy as exc:
+            raise HTTPException(
+                status_code=409, detail="설정 적용이 진행 중입니다. 완료된 뒤 다시 시도하세요."
+            ) from exc
+        except (RegistrationError, ApplyError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     # ------------------------------------------------------------------ 적용
 
     @router.post("/changesets", response_model=ChangeSetResult)
@@ -314,14 +380,14 @@ def build_router(
             # 두 번째 요청은 대기열이 아니라 거부한다 (§6.3)
             raise HTTPException(
                 status_code=409,
-                detail=f"이미 실행 중인 change set 이 있다: {exc}",
+                detail=f"이미 실행 중인 변경 작업이 있습니다: {exc}",
             ) from exc
 
     @router.get("/changesets/{changeset_id}", response_model=ChangeSetResult)
     async def changeset_status(changeset_id: str) -> ChangeSetResult:
         result = runner.history.get(changeset_id)
         if result is None:
-            raise HTTPException(status_code=404, detail="알 수 없는 change set 이다")
+            raise HTTPException(status_code=404, detail="해당 변경 작업을 찾을 수 없습니다.")
         return result
 
     # ------------------------------------------------------------------ 이력
@@ -332,7 +398,7 @@ def build_router(
         if not git.is_repo():
             raise HTTPException(
                 status_code=503,
-                detail=f"{git.repo} 가 git 저장소가 아니다. M0 에서 git init 이 필요하다.",
+                detail=f"{git.repo} 경로가 git 저장소가 아닙니다. git init으로 저장소를 초기화하세요.",
             )
         return {
             "clean": git.is_clean(),
@@ -356,7 +422,9 @@ def build_router(
         """특정 시점으로 복원한다. 새 commit 으로 쌓이므로 이력이 사라지지 않는다."""
         role, author = _identity(x_av_role, x_av_user)
         if role not in (Role.ENGINEER, Role.ADMIN):
-            raise HTTPException(status_code=403, detail="롤백은 engineer 이상이다")
+            raise HTTPException(
+                status_code=403, detail="이력 복원은 engineer 이상 권한이 필요합니다."
+            )
         try:
             sha = git.restore(commit, author, f"{commit[:8]} 시점으로 복원")
         except GitError as exc:
@@ -364,8 +432,8 @@ def build_router(
         return {
             "commit": sha,
             "note": (
-                "파일만 되돌렸다. 노드에 반영하려면 해당 unit 을 재시작하는 "
-                "change set 을 적용하라."
+                "파라미터 파일만 복원되었습니다. 노드에 반영하려면 해당 unit을 재시작해 "
+                "변경 사항을 적용하세요."
             ),
         }
 
@@ -413,6 +481,7 @@ def build_app(
     runner: ChangeSetRunner,
     git: GitParams,
     static_dir: Path,
+    registrar: Registrar | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="AV Web Configure App",
@@ -420,7 +489,7 @@ def build_app(
         description="ROS 2 파라미터 설정 도구 (M1 조회 + M2 적용)",
     )
     hub = StreamHub()
-    app.include_router(build_router(discovery, safety, gate, runner, git, hub))
+    app.include_router(build_router(discovery, safety, gate, runner, git, hub, registrar))
 
     if static_dir.is_dir():
         _mount_spa(app, static_dir)
@@ -430,7 +499,10 @@ def build_app(
 
         @app.get("/")
         async def placeholder() -> dict[str, str]:
-            return {"status": "ok", "note": "프론트엔드 미빌드. /docs 에서 API 확인."}
+            return {
+                "status": "ok",
+                "note": "프론트엔드가 빌드되지 않았습니다. /docs에서 API 문서를 확인하세요.",
+            }
 
     return app
 
@@ -453,7 +525,7 @@ def _mount_spa(app: FastAPI, static_dir: Path) -> None:
     async def spa(full_path: str) -> FileResponse:
         # API 경로는 라우터가 먼저 받는다. 여기 오면 없는 엔드포인트다.
         if full_path.startswith(("api/", "docs", "openapi.json", "redoc")):
-            raise HTTPException(status_code=404, detail="없는 엔드포인트다")
+            raise HTTPException(status_code=404, detail="존재하지 않는 엔드포인트입니다.")
 
         if full_path:
             candidate = (root / full_path).resolve()
@@ -463,6 +535,8 @@ def _mount_spa(app: FastAPI, static_dir: Path) -> None:
             # 확장자가 있는데 파일이 없으면 진짜 404 다. index.html 을 주면
             # 잘못된 Content-Type 으로 응답하게 된다.
             if Path(full_path).suffix:
-                raise HTTPException(status_code=404, detail=f"{full_path} 가 없다")
+                raise HTTPException(
+                    status_code=404, detail=f"파일을 찾을 수 없습니다: {full_path}"
+                )
 
         return FileResponse(index)

@@ -180,7 +180,7 @@ class Discovery:
         node_dto = self._build_node_dto(fq_name, alive, schema)
 
         if not alive:
-            node_dto.unreachable_reason = "노드가 실행 중이 아니다"
+            node_dto.unreachable_reason = "노드가 실행 중이 아닙니다."
             params = self._offline_params(saved, schema)
             node_dto.param_count = len(params)
             node_dto.drift_count = 0
@@ -191,8 +191,8 @@ class Discovery:
         except (RosCallTimeout, RosServiceUnavailable) as exc:
             # §5.3: start_parameter_services=false 인 노드는 수집 불가로 표시한다.
             node_dto.unreachable_reason = (
-                f"파라미터 서비스에 접근할 수 없다 ({exc}). "
-                "start_parameter_services=false 일 수 있다."
+                f"파라미터 서비스에 접근할 수 없습니다({exc}). "
+                "start_parameter_services=false로 설정되었을 수 있습니다."
             )
             params = self._offline_params(saved, schema)
             node_dto.param_count = len(params)
@@ -345,7 +345,7 @@ class Discovery:
                     NodeDTO(
                         name=target,
                         alive=target in live,
-                        unreachable_reason=f"수집 중 오류: {result}",
+                        unreachable_reason=f"파라미터 수집 중 오류가 발생했습니다: {result}",
                     )
                 )
             else:

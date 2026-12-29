@@ -10,6 +10,8 @@ import type {
   OnboardingChoices,
   OnboardingDTO,
   ParamValue,
+  RegistrationDTO,
+  RegistrationRequest,
   SafetyStateDTO,
   StreamMessage,
 } from './types'
@@ -83,6 +85,44 @@ export function useOnboardingDraft(
     enabled: node !== null && enabled,
     // 입력할 때마다 이전 초안을 지우면 화면이 깜빡인다
     placeholderData: (previous) => previous,
+  })
+}
+
+/** 등록에 쓸 서비스와 저장 위치, 또는 등록할 수 없는 사유 (§12.2). */
+export function useRegistration(node: string) {
+  return useQuery({
+    queryKey: ['registration', node],
+    queryFn: () => getJson<RegistrationDTO>(`/registration${node}`),
+    // 드라이버를 고쳐 다시 띄우면 화면이 따라가야 한다
+    refetchInterval: 5_000,
+  })
+}
+
+export function useRegister(node: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: RegistrationRequest) =>
+      postJson<RegistrationDTO>(`/registration${node}`, request),
+    onSuccess: () =>
+      Promise.all(
+        ['nodes', 'params', 'registration', 'onboarding', 'history'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
+  })
+}
+
+/** 유닛을 한 번 재시작해 드라이버가 등록한 파일을 읽게 한다. 재시작까지 걸린다. */
+export function useLinkParamFile(node: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => postJson<RegistrationDTO>(`/link${node}`, {}),
+    onSettled: () =>
+      Promise.all(
+        ['nodes', 'params', 'registration'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
   })
 }
 

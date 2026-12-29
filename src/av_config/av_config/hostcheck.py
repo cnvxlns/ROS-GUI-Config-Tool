@@ -56,7 +56,7 @@ def must_match_host_nic_ip(value: object) -> str | None:
     통과하면 None, 실패하면 사유 문자열을 돌려준다.
     """
     if not isinstance(value, str) or not value:
-        return "IP 주소 문자열이 아니다"
+        return "올바른 IP 주소 문자열이 아닙니다."
     addresses = host_ipv4_addresses()
     if not addresses:
         # NIC 주소를 읽을 수 없으면 막지 않는다. 점검 실패로 적용을 거부하면
@@ -66,8 +66,8 @@ def must_match_host_nic_ip(value: object) -> str | None:
     if value in addresses:
         return None
     return (
-        f"{value} 는 호스트 NIC 주소가 아니다. 현재 주소: {', '.join(sorted(addresses))}. "
-        "센서가 수신자 없는 주소로 데이터를 보내게 된다."
+        f"호스트 NIC IP 주소와 일치하지 않습니다({value}). 현재 호스트 IP: {', '.join(sorted(addresses))}. "
+        "이 주소로 설정하면 센서 데이터를 수신할 수 없습니다."
     )
 
 

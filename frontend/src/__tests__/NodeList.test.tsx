@@ -5,7 +5,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NodeList } from '../components/NodeList'
-import { makeNode } from './factories'
+import { makeNode, makeParam } from './factories'
 import { renderWithQuery, stubFetch } from './renderWithQuery'
 
 // Link 는 라우터 컨텍스트를 요구한다. 이 테스트가 보는 것은 목록 구성이지
@@ -98,9 +98,40 @@ describe('NodeList 의 내부 노드 필터', () => {
     )
     renderWithQuery(<NodeList />)
 
-    await screen.findByText('미등록 노드')
-    const unregistered = screen.getByText('미등록 노드').closest('section')!
-    expect(unregistered.textContent).toContain('/rviz')
-    expect(unregistered.textContent).not.toContain('transform_listener_impl')
+    const row = (await screen.findByText('/rviz')).closest('tr')!
+    expect(row.textContent).toContain('미등록')
+    expect(row.textContent).toContain('노드 등록')
+    // 제목의 개수에도, 표에도 들어가지 않는다
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('노드 2개')
+    expect(screen.getByRole('table').textContent).not.toContain('transform_listener_impl')
+  })
+})
+
+describe('NodeList 의 상태 표시', () => {
+  it('저장값과 다른 노드 수를 제목에 쓰고, 무엇이 다른지 줄에 적는다', async () => {
+    const drifted = makeNode({ drift_count: 1 })
+    vi.stubGlobal(
+      'fetch',
+      stubFetch({
+        '/nodes': snapshot([drifted, makeNode({ name: '/perception', alive: false })]),
+        '/params/ouster/os_driver': {
+          node: drifted,
+          params: [
+            makeParam({
+              name: 'lidar_mode',
+              saved_value: '1024x10',
+              saved_source: 'params/lidar_top.yaml',
+              runtime_value: '512x10',
+              drift: true,
+            }),
+          ],
+        },
+      }),
+    )
+    renderWithQuery(<NodeList />)
+
+    expect(await screen.findByText('노드 2개 중 1개가 저장값과 다릅니다')).toBeTruthy()
+    expect(await screen.findByText(/저장값 1024x10 \/ 런타임 값 512x10/)).toBeTruthy()
+    expect(screen.getByText('오프라인')).toBeTruthy()
   })
 })

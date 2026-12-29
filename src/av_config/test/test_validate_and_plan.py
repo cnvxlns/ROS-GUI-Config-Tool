@@ -143,7 +143,7 @@ def test_not_set_param_is_rejected_with_driver_guidance():
     params = {LIDAR: {"p": param(type=ParamType.NOT_SET)}}
     issues = run_validate([ChangeRequest(node=LIDAR, param="p", value="x")], params)
     assert issues[0].code is IssueCode.TYPE_MISMATCH
-    assert "드라이버를 먼저 고쳐야" in issues[0].message
+    assert "드라이버를 먼저 수정해야" in issues[0].message
 
 
 # ---------------------------------------------------------------- 범위 / enum

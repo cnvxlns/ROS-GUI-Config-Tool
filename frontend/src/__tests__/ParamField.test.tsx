@@ -1,12 +1,21 @@
 /** 복합 필드가 저장값·런타임값·drift·적용 방식·잠금을 함께 표시하는지 (명세 §8.1, §8.2). */
 
-import { render, screen } from '@testing-library/react'
+import { render as renderPlain, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
+import type { ReactElement } from 'react'
 import { ParamField } from '../components/ParamField'
 import { useChangeSet } from '../api/changeset'
 import { ParamType } from '../api/types'
 import { makeNode, makeParam } from './factories'
+
+// 표의 한 줄이므로 표 안에 넣어야 한다
+const render = (row: ReactElement) =>
+  renderPlain(
+    <table>
+      <tbody>{row}</tbody>
+    </table>,
+  )
 
 beforeEach(() => useChangeSet.getState().clear())
 
@@ -25,8 +34,8 @@ describe('ParamField 표시', () => {
         lockReason={null}
       />,
     )
-    expect(screen.getByText('런타임')).toBeTruthy()
-    expect(screen.getByText('저장')).toBeTruthy()
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('lidar_top_link')
+    expect(screen.getByText('일치')).toBeTruthy()
     expect(screen.getByText(/params\/global\.yaml/)).toBeTruthy()
   })
 
@@ -44,7 +53,10 @@ describe('ParamField 표시', () => {
         lockReason={null}
       />,
     )
-    expect(screen.getByText(/저장값과 런타임값이 다르다/)).toBeTruthy()
+    // 편집 칸은 저장값, 옆 칸은 런타임값이다
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('1024x10')
+    expect(screen.getByText('512x10')).toBeTruthy()
+    expect(screen.getByText('저장값 불일치')).toBeTruthy()
   })
 
   it('노드가 선언하지 않은 값은 YAML 이 적용되지 않는다고 알린다', () => {
@@ -61,7 +73,7 @@ describe('ParamField 표시', () => {
         lockReason={null}
       />,
     )
-    expect(screen.getByText(/적용되지 않고 있다/)).toBeTruthy()
+    expect(screen.getByText(/저장값이 적용되지 않습니다/)).toBeTruthy()
   })
 
   it('restart 파라미터는 unit 재시작을 미리 알린다', () => {
@@ -72,10 +84,11 @@ describe('ParamField 표시', () => {
         lockReason={null}
       />,
     )
-    expect(screen.getByText('unit 재시작')).toBeTruthy()
+    expect(screen.getByText('재시작')).toBeTruthy()
+    expect(screen.getByTitle(/unit 전체가 재시작/)).toBeTruthy()
   })
 
-  it('전역 참조가 있으면 전역 배지를 단다', () => {
+  it('전역 참조가 있으면 전역 설정에서 왔다고 적는다', () => {
     render(
       <ParamField
         node={makeNode()}
@@ -87,10 +100,10 @@ describe('ParamField 표시', () => {
         lockReason={null}
       />,
     )
-    expect(screen.getByText('전역')).toBeTruthy()
+    expect(screen.getByText(/출처: 전역 설정/)).toBeTruthy()
   })
 
-  it('스키마가 없으면 원본 배지를 단다', () => {
+  it('매핑된 노드에서 스키마에 빠진 값을 표시한다', () => {
     render(
       <ParamField
         node={makeNode()}
@@ -98,7 +111,7 @@ describe('ParamField 표시', () => {
         lockReason={null}
       />,
     )
-    expect(screen.getByText('원본')).toBeTruthy()
+    expect(screen.getByText('스키마 미정의')).toBeTruthy()
   })
 })
 
@@ -118,7 +131,7 @@ describe('ParamField 편집 잠금', () => {
     expect(container.querySelector('.param-row')?.getAttribute('title')).toBe('주행 중이다')
   })
 
-  it('파라미터별 사유는 본문에 그대로 적는다', () => {
+  it('편집할 수 없는 등급은 입력 대신 값과 사유를 보여준다', () => {
     render(
       <ParamField
         node={makeNode()}
@@ -126,7 +139,7 @@ describe('ParamField 편집 잠금', () => {
         lockReason={null}
       />,
     )
-    expect(screen.getByText('이 등급은 편집할 수 없다.')).toBeTruthy()
+    expect(screen.getByTitle('편집할 수 없는 등급입니다')).toBeTruthy()
   })
 
   it('노드 전체 잠금 중에도 read_only 사유는 그대로 보인다', () => {
@@ -137,7 +150,7 @@ describe('ParamField 편집 잠금', () => {
         lockReason="주행 중이다"
       />,
     )
-    expect(screen.getByText(/read_only 로 선언한 값/)).toBeTruthy()
+    expect(screen.getByTitle(/read_only로 선언된 파라미터/)).toBeTruthy()
     expect(screen.queryByText('주행 중이다')).toBeNull()
   })
 
@@ -149,8 +162,8 @@ describe('ParamField 편집 잠금', () => {
         lockReason={null}
       />,
     )
-    expect((screen.getByRole('textbox') as HTMLInputElement).disabled).toBe(true)
-    expect(screen.getByText(/read_only 로 선언한 값/)).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByTitle(/read_only로 선언된 파라미터/)).toBeTruthy()
   })
 })
 
@@ -182,7 +195,7 @@ describe('ParamField 편집', () => {
       apply: 'reconfigure',
       unit: 'av-lidar-top.service',
     })
-    expect(screen.getByText(/변경 대기/)).toBeTruthy()
+    expect(screen.getByText(/수정됨 · 이전 512x10/)).toBeTruthy()
   })
 
   it('원래 값으로 되돌리면 change set 에서 빠진다', async () => {
@@ -204,5 +217,38 @@ describe('ParamField 편집', () => {
     expect(useChangeSet.getState().changes).toHaveLength(1)
     await userEvent.selectOptions(select, '512x10')
     expect(useChangeSet.getState().changes).toHaveLength(0)
+  })
+
+  const drifted = makeParam({
+    name: 'lidar_port',
+    type: ParamType.INTEGER,
+    has_schema: true,
+    runtime_value: 7000,
+    saved_value: 7502,
+    saved_source: 'params/lidar_top.yaml',
+    drift: true,
+  })
+
+  it('이전 값은 런타임이 아니라 저장값이고, 되돌리면 입력도 저장값으로 돌아온다', async () => {
+    render(<ParamField node={makeNode()} param={drifted} lockReason={null} />)
+    const input = screen.getByRole('spinbutton') as HTMLInputElement
+    await userEvent.clear(input)
+    await userEvent.type(input, '7000')
+
+    // 런타임값과 같아도 저장값과 다르면 변경이다
+    expect(useChangeSet.getState().changes[0]).toMatchObject({
+      before: 7502,
+      value: 7000,
+      file: 'params/lidar_top.yaml',
+    })
+    await userEvent.click(screen.getByRole('button', { name: '되돌리기' }))
+    expect(useChangeSet.getState().changes).toHaveLength(0)
+    expect(input.value).toBe('7502')
+  })
+
+  it('저장값을 그대로 다시 적용해 drift 를 풀 수 있다', async () => {
+    render(<ParamField node={makeNode()} param={drifted} lockReason={null} />)
+    await userEvent.click(screen.getByRole('button', { name: '저장값 다시 적용' }))
+    expect(useChangeSet.getState().changes[0]).toMatchObject({ before: 7000, value: 7502 })
   })
 })

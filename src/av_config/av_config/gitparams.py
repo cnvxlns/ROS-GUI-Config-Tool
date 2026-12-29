@@ -116,14 +116,14 @@ class GitParams:
         결과를 기록한다 (§10.3).
         """
         if not paths:
-            raise GitError("commit 할 파일이 없다")
+            raise GitError("commit할 파일이 없습니다.")
         self._run("add", "--", *paths)
         # 실제로 바뀐 것이 없으면 commit 하지 않는다
         if self._run("diff", "--cached", "--name-only").strip() == "":
             _log.info("내용 변화가 없어 commit 을 건너뛴다")
             head = self.head()
             if head is None:
-                raise GitError("빈 저장소에서 변화 없는 commit 을 요청받았다")
+                raise GitError("빈 저장소에서 변경 내용 없이 commit할 수 없습니다.")
             return head
         self._run(
             "-c",
@@ -136,8 +136,12 @@ class GitParams:
         )
         head = self.head()
         if head is None:
-            raise GitError("commit 후 HEAD 를 읽을 수 없다")
+            raise GitError("commit 후 HEAD를 확인할 수 없습니다.")
         return head
+
+    def unstage(self, path: str) -> None:
+        """아직 commit 하지 않은 새 파일을 index 에서 뺀다. 파일은 그대로 둔다."""
+        self._run("rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", path)
 
     def revert(self, sha: str, author: str) -> str:
         """sha 를 되돌리는 새 commit 을 만든다 (§6.2).
@@ -155,7 +159,7 @@ class GitParams:
         )
         head = self.head()
         if head is None:
-            raise GitError("revert 후 HEAD 를 읽을 수 없다")
+            raise GitError("revert 후 HEAD를 확인할 수 없습니다.")
         return head
 
     def restore(self, sha: str, author: str, message: str) -> str:
@@ -168,7 +172,7 @@ class GitParams:
         if self._run("diff", "--cached", "--name-only").strip() == "":
             head = self.head()
             if head is None:
-                raise GitError("빈 저장소를 복원할 수 없다")
+                raise GitError("빈 저장소는 복원할 수 없습니다.")
             return head
         self._run(
             "-c",
@@ -181,7 +185,7 @@ class GitParams:
         )
         head = self.head()
         if head is None:
-            raise GitError("restore 후 HEAD 를 읽을 수 없다")
+            raise GitError("복원 후 HEAD를 확인할 수 없습니다.")
         return head
 
     def log(self, limit: int = 50) -> list[Commit]:

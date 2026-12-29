@@ -29,6 +29,7 @@ from .changesets import ChangeSetRunner
 from .discovery import Discovery
 from .gitparams import GitParams, enclosing_worktree
 from .models import SafetyRules
+from .registration import Registrar
 from .schema import SchemaRegistry
 from .services_map import ServicesMap
 from .store import ParamStore
@@ -78,16 +79,16 @@ def main(argv: list[str] | None = None) -> None:
     worktree = enclosing_worktree(root)
     if worktree is not None:
         raise SystemExit(
-            f"설정 루트 {root} 가 git 저장소 {worktree} 안에 있다. 리포의 config/ 는 "
-            "템플릿이므로 직접 쓰지 않는다. tools/init_config_root.py 로 저장소 밖에 "
-            "설정 루트를 만들고 AV_CONFIG_ROOT 로 지정하라."
+            f"설정 루트({root})가 git 저장소({worktree}) 내부에 있습니다. 저장소의 config/는 "
+            "템플릿이므로 직접 사용할 수 없습니다. tools/init_config_root.py로 저장소 외부에 "
+            "설정 루트를 생성한 뒤 AV_CONFIG_ROOT로 지정하세요."
         )
 
     services_path = root / "services.yaml"
     if not services_path.is_file():
         raise SystemExit(
-            f"{services_path} 가 없다. Config App 은 이 파일 없이는 어떤 노드를 "
-            "어떤 unit 으로 재시작할지 알 수 없다 (명세 §11.2)."
+            f"{services_path} 파일을 찾을 수 없습니다. 이 파일 없이는 노드의 재시작 대상 "
+            "systemd unit을 확인할 수 없습니다."
         )
 
     services = ServicesMap.load(services_path)
@@ -127,6 +128,12 @@ def main(argv: list[str] | None = None) -> None:
 
     gate = SafetyGate(safety)
     applier = Applier(node)
+    registrar = Registrar(root, discovery, services, store, git, applier)
+
+    async def restart_preflight(units: list[str]) -> None:
+        await applier.check_restart_units(units)
+        await registrar.check_linked(units)
+
     runner = ChangeSetRunner(
         discovery=discovery,
         services=services,
@@ -136,11 +143,11 @@ def main(argv: list[str] | None = None) -> None:
         applier=applier,
         verifier=Verifier(node),
         gate=gate,
-        restart_preflight=applier.check_restart_units,
+        restart_preflight=restart_preflight,
     )
 
     static_dir = Path(__file__).parent / "static"
-    app = build_app(discovery, safety, gate, runner, git, static_dir)
+    app = build_app(discovery, safety, gate, runner, git, static_dir, registrar)
 
     host = os.environ.get("AV_CONFIG_HOST", "127.0.0.1")
     port = int(os.environ.get("AV_CONFIG_PORT", "8080"))

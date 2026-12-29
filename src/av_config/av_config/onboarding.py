@@ -15,8 +15,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import Any
 
 from .models import ParamDTO, ParamType, Tier
@@ -176,8 +178,8 @@ def yaml_scalar(value: Any) -> str:
     if text == "":
         return '""'
     if text.lower() in _AMBIGUOUS or not _PLAIN_SAFE.match(text):
-        escaped = text.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
+        # JSON 문자열은 YAML 큰따옴표 문자열이기도 하다. 줄바꿈과 제어 문자까지 처리한다.
+        return json.dumps(text, ensure_ascii=False)
     return text
 
 
@@ -205,17 +207,17 @@ def services_snippet(
     registered = existing_subsystem is not None
 
     header = (
-        "# 이미 등록된 노드다. 현재 services.yaml 의 내용을 그대로 보여준다."
+        "# 이미 등록된 노드입니다. 현재 services.yaml 내용을 그대로 표시합니다."
         if registered
-        else "# config/services.yaml 의 subsystems: 아래에 붙여 넣는다."
+        else "# config/services.yaml의 subsystems: 하위에 추가하세요."
     )
     lines = [
         header,
-        "# unit, launch 는 실제 배포 구성에 맞게 고쳐야 한다.",
+        "# unit, launch는 실제 배포 구성에 맞게 수정해야 합니다.",
         f"  {sub}:",
         f"    unit: {unit}",
         _launch_line(sub, choices.launch),
-        "    # 순서가 저장값을 결정한다. global.yaml 이 뒤에 와서 전역 값이 이긴다.",
+        "    # 나열 순서대로 병합됩니다. global.yaml이 뒤에 오므로 전역 설정이 우선 적용됩니다.",
         f"    param_files: [{', '.join(param_files)}]",
         f'    nodes: ["{node}"]',
     ]
@@ -228,7 +230,7 @@ def services_snippet(
         # 사람이 "감시할 토픽 없음"을 명시했다.
         lines.append("    # topics: 감시할 토픽 없음")
     else:
-        lines.append(f"    # topics: 점검 규칙이 감시할 주요 토픽을 적는다 ({TODO})")
+        lines.append(f"    # topics: 점검 규칙에서 감시할 주요 토픽을 입력하세요 ({TODO})")
     return "\n".join(lines) + "\n"
 
 
@@ -248,8 +250,30 @@ def _topic_line(topic: str, hz: float | None) -> str:
     현재의 성능 저하를 정상으로 굳히게 된다. 그래서 자동으로 채우지 않는다.
     """
     if hz is None:
-        return f'      - {{ name: "{topic}", expect_hz: 0.0 }}   # {TODO}: ros2 topic hz 로 확인'
+        return f'      - {{ name: "{topic}", expect_hz: 0.0 }}   # {TODO}: ros2 topic hz로 확인'
     return f'      - {{ name: "{topic}", expect_hz: {hz!r} }}' 
+
+
+def saveable_params(params: list[ParamDTO]) -> list[ParamDTO]:
+    """parameter file 에 적을 수 있는 파라미터.
+
+    ROS 의 YAML 파서는 빈 배열과 byte 배열을 읽지 못한다. 하나라도 들어가면 노드가 아예
+    뜨지 않으므로 빼고, 그 값은 드라이버 기본값에 맡긴다.
+    """
+    return [
+        param
+        for param in sorted(params, key=lambda p: p.name)
+        if not (param.read_only or param.tier is Tier.READ_ONLY)
+        and param.type not in (ParamType.NOT_SET, ParamType.BYTE_ARRAY)
+        and param.runtime_value is not None
+        and param.runtime_value != []
+        and _finite(param.runtime_value)
+    ]
+
+
+def _finite(value: Any) -> bool:
+    values = value if isinstance(value, (list, tuple)) else [value]
+    return all(isfinite(v) for v in values if isinstance(v, float))
 
 
 def param_file_draft(node: str, params: list[ParamDTO]) -> str:
@@ -260,24 +284,18 @@ def param_file_draft(node: str, params: list[ParamDTO]) -> str:
     sub = subsystem_name(node)
     lines = [
         f"# config/params/{sub}.yaml",
-        f"# {node} 의 현재 런타임 값으로 만든 초안이다.",
-        "# 드라이버 기본값과 같은 값은 지워도 된다. 적어 두면 의도가 드러난다.",
+        f"# {node} 노드의 현재 런타임 값으로 생성한 초안입니다.",
+        "# 드라이버 기본값과 같은 항목은 생략해도 되지만, 명시해 두면 설정 의도를 파악하기 좋습니다.",
         "",
         f"{node}:",
         "  ros__parameters:",
     ]
     written = 0
-    for param in sorted(params, key=lambda p: p.name):
-        if param.read_only or param.tier is Tier.READ_ONLY:
-            continue
-        if param.type == ParamType.NOT_SET:
-            continue
-        if param.runtime_value is None:
-            continue
+    for param in saveable_params(params):
         lines.append(f"    {param.name}: {yaml_scalar(param.runtime_value)}")
         written += 1
     if written == 0:
-        lines.append("    # 수집된 값이 없다. 노드가 실행 중인지 확인하라.")
+        lines.append("    # 수집된 값이 없습니다. 노드가 실행 중인지 확인하세요.")
     return "\n".join(lines) + "\n"
 
 
@@ -315,13 +333,13 @@ def schema_draft(
         lines.append("  required_services: []")
     else:
         lines.append(
-            f"  required_services: []   # {TODO}: ros2 service list 로 확인"
+            f"  required_services: []   # {TODO}: ros2 service list로 확인"
         )
     lines.append("")
     lines.append("params:")
 
     if not params:
-        lines.append("  # 수집된 파라미터가 없다. 노드가 실행 중인지 확인하라.")
+        lines.append("  # 수집된 파라미터가 없습니다. 노드가 실행 중인지 확인하세요.")
         return _with_header(node, driver, lines)
 
     for param in sorted(params, key=lambda p: p.name):
@@ -346,18 +364,18 @@ def _with_header(node: str, driver: str, body: list[str]) -> str:
     header = [
         f"# config/schemas/{driver}.yaml",
         "#",
-        f"# {node} 의 자동 수집 결과로 만든 초안이다.",
-        "# 이름, 타입, 범위, 설명은 describe_parameters 에서 가져왔다.",
+        f"# {node} 노드의 자동 수집 결과로 생성한 초안입니다.",
+        "# 이름, 타입, 범위, 설명은 describe_parameters에서 가져왔습니다.",
     ]
     if TODO in text:
         header += [
             "#",
-            f"# 아래 {TODO} 를 모두 채워야 쓸 수 있다. 특히:",
-            "#   layer: device 로 두면 readback_via 가 필수다 (명세 §4.4).",
-            "#          노드 파라미터를 되읽으면 요청값이 그대로 돌아오므로,",
-            "#          장치가 값을 거부·보정한 경우를 감지할 수 없기 때문이다.",
-            "#   apply: runtime / reconfigure / restart 중 하나.",
-            "#          드라이버가 add_on_set_parameters_callback 을 구현했는지 확인한다.",
+            f"# 아래 {TODO} 항목을 모두 입력해야 사용할 수 있습니다. 특히 다음 사항을 확인하세요.",
+            "#   layer: device로 지정하면 readback_via 설정이 필수입니다.",
+            "#          노드 파라미터만 다시 읽으면 요청값이 그대로 반환되어",
+            "#          장치가 값을 거부하거나 보정한 경우를 감지할 수 없습니다.",
+            "#   apply: runtime / reconfigure / restart 중 하나를 선택합니다.",
+            "#          드라이버가 add_on_set_parameters_callback을 구현했는지 확인하세요.",
         ]
     return "\n".join(header) + "\n\n" + text
 
@@ -375,7 +393,7 @@ def _param_block(
     if rng is not None:
         facts.append(f"범위 {rng.from_value} ~ {rng.to_value}")
     if param.read_only:
-        facts.append("드라이버가 read_only 로 선언")
+        facts.append("드라이버에서 read_only로 선언")
 
     if doc is not None and doc.required:
         facts.append("드라이버 문서상 필수")
@@ -413,7 +431,7 @@ def _param_block(
         # label 은 선택 항목이다 (ParamSchema.label 은 None 을 허용하고, 화면은
         # 없으면 파라미터 이름을 그대로 쓴다). TODO 로 두면 파라미터 수만큼
         # 가짜 숙제가 쌓여서 "다 채웠는데 TODO 41개"가 된다.
-        lines.append('    # label: "표시 이름"   # 비우면 파라미터 이름을 쓴다')
+        lines.append('    # label: "표시 이름"   # 비우면 파라미터 이름을 사용합니다')
 
     if choice.layer:
         lines.append(f"    layer: {choice.layer}")
@@ -422,7 +440,7 @@ def _param_block(
             # 남긴다 — 빈 값으로 넘어가면 스키마 로드가 조용히 깨진다.
             lines.append(_readback_line(choice))
     else:
-        lines.append(f"    layer: driver        # {TODO}: device 면 readback_via 필수")
+        lines.append(f"    layer: driver        # {TODO}: device 계층은 readback_via 필수")
 
     if choice.apply:
         lines.append(f"    apply: {choice.apply}")
@@ -436,14 +454,14 @@ def _param_block(
     if enum_values:
         # 드라이버 문서에서 가져온 값이다. 펌웨어 버전에 따라 다를 수 있으므로
         # 장치에서 한 번 확인하는 편이 안전하다.
-        lines.append("    # 허용 값 출처: 드라이버의 parameter file 주석")
+        lines.append("    # 허용 값 출처: 드라이버 파라미터 파일 주석")
         lines.append("    enum: [" + ", ".join(_quote(v) for v in enum_values) + "]")
     elif param.type == ParamType.STRING:
-        lines.append("    # enum: []          # 허용 값이 정해져 있으면 적는다")
+        lines.append("    # enum: []          # 허용 값이 정해져 있으면 입력하세요")
     if _looks_like_frame(param.name):
         # 선택 항목이라 TODO 로 세지 않는다. 전역 frame 규칙을 쓰는 프로젝트만
         # 주석을 풀면 된다.
-        lines.append("    # global_ref: frames.<이름>   # 전역 frame 규칙을 따른다면")
+        lines.append("    # global_ref: frames.<이름>   # 전역 frame 규칙을 사용하는 경우")
     lines.append("    lock_while_driving: true")
     lines.append("")
     return lines
@@ -455,7 +473,7 @@ def _readback_line(choice: ParamChoice) -> str:
     ServiceRef 는 매핑이다. 문자열로 쓰면 스키마 로드가 거부한다.
     """
     if not choice.readback_service:
-        return f"    readback_via: {TODO}   # device 계층은 필수다 (§4.4)"
+        return f"    readback_via: {TODO}   # device 계층 필수 항목"
     parts = [f"service: {yaml_scalar(choice.readback_service)}"]
     if choice.readback_json_path:
         parts.append(f"json_path: {yaml_scalar(choice.readback_json_path)}")
@@ -502,52 +520,52 @@ def build_steps(
         OnboardingStep(
             1,
             "ROS 2 드라이버 확보",
-            "제조사 문서 → 제조사 GitHub → ROS Index 순으로 확인한다. "
-            "대상 배포판과 ARM64(Jetson) 빌드 가능 여부를 본다.",
+            "제조사 문서 → 제조사 GitHub → ROS Index 순으로 확인하세요. "
+            "대상 ROS 배포판과 ARM64(Jetson) 빌드 지원 여부를 점검합니다.",
             done=None,
         ),
         OnboardingStep(
             2,
             "드라이버 작성 규칙 적용",
-            "직접 만든 드라이버라면 §12.1 의 9개 규칙을 따른다. "
-            "특히 장치 값을 되읽을 조회 서비스를 제공해야 한다.",
+            "직접 구현한 드라이버는 드라이버 작성 규칙(9개 항목)을 따라야 합니다. "
+            "특히 장치 설정값을 직접 조회할 수 있는 서비스를 제공해야 합니다.",
             done=None,
         ),
         OnboardingStep(
             3,
             "실제 장치로 파라미터 수집",
-            "장치를 연결한 상태에서 수집한다. 이 화면의 파라미터 목록이 그 결과다.",
+            "장치를 연결한 상태에서 파라미터를 수집합니다. 현재 화면의 파라미터 목록이 수집 결과입니다.",
             done=alive,
         ),
         OnboardingStep(
             4,
-            "드라이버로 못 바꾸는 설정이 있는지 확인",
-            "장치 매뉴얼과 비교한다. 있으면 드라이버를 고친다. "
-            "Config App 이 장치 API 를 직접 부르는 예외는 두지 않는다.",
+            "드라이버 미지원 설정 확인",
+            "장치 매뉴얼과 비교해 드라이버로 변경할 수 없는 설정이 있으면 드라이버를 수정하세요. "
+            "Config App에서 장치 API를 직접 호출하는 예외는 허용하지 않습니다.",
             done=None,
         ),
         OnboardingStep(
             5,
             "스키마 파일 작성",
-            "아래 초안을 내려받아 TODO 를 채우고 config/schemas/ 에 둔다.",
+            "아래 초안을 다운로드해 TODO 항목을 입력한 뒤 config/schemas/ 경로에 저장하세요.",
             done=has_schema,
         ),
         OnboardingStep(
             6,
-            "parameter file 과 services.yaml 등록, systemd 유닛 생성",
-            "아래 초안을 쓴다. unit 에 포함되는 노드 전체를 nodes 에 적는다.",
+            "파라미터 파일 및 services.yaml 등록, systemd unit 생성",
+            "아래 초안을 사용해 등록하세요. unit에 포함된 모든 노드를 nodes 항목에 기재해야 합니다.",
             done=registered and has_param_file,
         ),
         OnboardingStep(
             7,
-            "점검 규칙에 주요 토픽과 기대 주기 등록",
-            "config/rules/health.yaml 과 services.yaml 의 topics 를 채운다.",
+            "주요 토픽 및 기대 주기 등록",
+            "config/rules/health.yaml과 services.yaml의 topics 항목을 입력하세요.",
             done=None,
         ),
         OnboardingStep(
             8,
-            "실제 장치로 테스트",
-            "각 적용 방식별 적용, read-back(장치 경로 포함), 롤백을 확인한다.",
+            "실제 장치 테스트",
+            "적용 방식별 변경, 반영 확인(장치 조회 경로 포함), 롤백 동작을 검증하세요.",
             done=None,
         ),
     ]

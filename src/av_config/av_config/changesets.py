@@ -128,6 +128,27 @@ class ChangeSetRunner:
         self.history[changeset_id] = result
         return result
 
+    async def restart_unit(self, unit: str) -> None:
+        """값은 바꾸지 않고 유닛만 재시작한다. 등록한 파일을 드라이버가 읽게 할 때 쓴다.
+
+        적용과 같은 잠금과 안전 게이트를 쓴다. 주행 중 재시작은 여기서도 막는다.
+        """
+        if reason := self._gate.blocks_any():
+            raise ApplyError(reason)
+        token = f"restart {unit}"
+        async with self._lock:
+            if self._running is not None:
+                raise ChangeSetBusy(self._running)
+            self._running = token
+        try:
+            await self._applier.check_restart_units([unit])
+            await self._applier.restart_units([unit])
+            await self._wait_for_nodes([unit])
+        finally:
+            async with self._lock:
+                if self._running == token:
+                    self._running = None
+
     # ------------------------------------------------------------------
 
     async def _run(
@@ -183,7 +204,7 @@ class ChangeSetRunner:
         if issues:
             result.status = ChangeSetStatus.REJECTED
             result.issues = issues
-            result.message = "검증에서 거부되었다. 아무것도 바뀌지 않았다."
+            result.message = "검증에 실패해 변경 사항이 적용되지 않았습니다."
             await emit("rejected", {"issues": len(issues)})
             return result
 
@@ -223,7 +244,7 @@ class ChangeSetRunner:
 
         if request.dry_run:
             result.status = ChangeSetStatus.DRY_RUN
-            result.message = "검증과 계획만 수행했다."
+            result.message = "사전 검증 및 실행 계획 수립을 완료했습니다. 변경 사항은 적용되지 않았습니다."
             await emit("dry_run")
             return result
 
@@ -243,7 +264,7 @@ class ChangeSetRunner:
             written = self._writer.apply(targets)
         except ParamWriteError as exc:
             result.status = ChangeSetStatus.REJECTED
-            result.message = f"저장 실패. 아무것도 바뀌지 않았다: {exc}"
+            result.message = f"저장에 실패해 변경 사항이 적용되지 않았습니다: {exc}"
             return result
 
         commit_sha: str | None = None
@@ -261,11 +282,11 @@ class ChangeSetRunner:
             restored = self._restore_working_tree()
             result.status = ChangeSetStatus.REJECTED
             result.message = (
-                f"git commit 실패로 적용을 중단했다: {exc}. "
+                f"git commit에 실패해 적용을 중단했습니다: {exc}. "
                 + (
-                    "파일을 직전 상태로 되돌렸다."
+                    "파일을 직전 상태로 되돌렸습니다."
                     if restored
-                    else "파일을 되돌리지 못했다. 수동 확인이 필요하다."
+                    else "파일을 되돌리지 못했습니다. 수동 확인이 필요합니다."
                 )
             )
             await emit("rejected", {"reason": "git_commit_failed"})
@@ -295,7 +316,7 @@ class ChangeSetRunner:
 
         if not failures:
             result.status = ChangeSetStatus.SUCCEEDED
-            result.message = "적용과 반영 확인을 모두 통과했다."
+            result.message = "설정 적용 및 반영 확인이 완료되었습니다."
             await emit("done")
             return result
 
@@ -312,15 +333,15 @@ class ChangeSetRunner:
             reverted = self._reverted_values(request)
             await self._execute(plan, reverted, params_by_node, emit)
             result.message = (
-                "반영 확인에 실패해 직전 상태로 되돌렸다. "
-                f"실패 {len(failures)}건의 사유를 확인하라."
+                "반영 확인에 실패해 직전 상태로 롤백했습니다. "
+                f"실패 {len(failures)}건의 사유를 확인하세요."
             )
         except (GitError, ApplyError) as exc:
             # 롤백도 실패했다. 위험 상태다 (§6.2).
             result.status = ChangeSetStatus.ROLLBACK_FAILED
             result.message = (
-                f"롤백도 실패했다. 수동 조치가 필요하다: {exc} "
-                f"(기준 commit {baseline})"
+                f"롤백에 실패했습니다. 수동 조치가 필요합니다: {exc} "
+                f"(기준 commit: {baseline})"
             )
             _log.critical("롤백 실패: %s", exc)
         await emit("rolled_back")
@@ -347,8 +368,8 @@ class ChangeSetRunner:
                         node=nodes[0],
                         code=IssueCode.FILE_CHANGED,
                         message=(
-                            f"{rel} 이 조회 이후 외부에서 수정됐다. "
-                            "다시 조회한 뒤 적용하라."
+                            f"조회 이후 외부에서 {rel} 파일이 수정되었습니다. "
+                            "새로고침한 뒤 다시 적용하세요."
                         ),
                     )
                 )
@@ -436,8 +457,8 @@ class ChangeSetRunner:
                 )
         if not out:
             raise GitError(
-                "변경된 parameter file 이 모두 git 저장소 밖에 있다. "
-                "services.yaml 의 param_files 와 §11.1 디렉터리 구조를 확인하라."
+                "변경된 파라미터 파일이 모두 git 저장소 외부에 있습니다. "
+                "services.yaml의 param_files 경로와 설정 디렉터리 구조를 확인하세요."
             )
         return out
 
@@ -494,7 +515,7 @@ class ChangeSetRunner:
                 bad = {k: v for k, v in rejected.items() if v is not None}
                 if bad:
                     raise ApplyError(
-                        "드라이버가 거부했다: "
+                        "드라이버가 파라미터 변경을 거부했습니다: "
                         + "; ".join(f"{k}: {v}" for k, v in bad.items())
                     )
 
@@ -506,7 +527,7 @@ class ChangeSetRunner:
                     ps = self._schemas.param_schema(schema, name)
                     if ps is None or ps.apply_via is None:
                         raise ApplyError(
-                            f"{name} 의 apply_via 가 없어 장치를 재설정할 수 없다"
+                            f"{name} 파라미터에 apply_via 설정이 없어 장치를 재설정할 수 없습니다."
                         )
                     await self._applier.call_driver_service(
                         ps.apply_via, values[(step.node, name)]
@@ -548,12 +569,12 @@ class ChangeSetRunner:
             if asyncio.get_running_loop().time() >= deadline:
                 detail = []
                 if missing:
-                    detail.append(f"돌아오지 않은 노드: {', '.join(sorted(missing))}")
+                    detail.append(f"복구되지 않은 노드: {', '.join(sorted(missing))}")
                 if not_ready:
                     detail.append(
-                        "서비스가 아직 뜨지 않은 노드: " + ", ".join(sorted(not_ready))
+                        "서비스가 준비되지 않은 노드: " + ", ".join(sorted(not_ready))
                     )
-                raise ApplyError("재시작 후 " + "; ".join(detail))
+                raise ApplyError("재시작 후 제한 시간 내에 준비되지 않았습니다 — " + "; ".join(detail))
             await asyncio.sleep(0.5)
 
     def _node_ready(self, node: str) -> bool:
@@ -602,11 +623,11 @@ class ChangeSetRunner:
                 entry.reason = None
                 if not entry.success:
                     entry.reason = (
-                        "read-back 값이 요청값과 다르다. "
+                        "확인된 실제값이 요청값과 다릅니다. "
                         + (
-                            "장치가 값을 거부했거나 보정했다."
+                            "장치가 값을 거부했거나 보정했습니다."
                             if param.layer is Layer.DEVICE
-                            else "노드가 값을 반영하지 않았다."
+                            else "노드에 값이 반영되지 않았습니다."
                         )
                     )
                 break  # 값이 돌아왔으면 그게 결론이다
@@ -642,7 +663,7 @@ class ChangeSetRunner:
                                 success=ok,
                                 reason=None
                                 if ok
-                                else f"{sample.hz:.2f} Hz 로 기대에 미달",
+                                else f"측정 주기({sample.hz:.2f} Hz)가 기대치에 미달합니다.",
                                 readback_source="topic",
                             )
                         if entry.success:

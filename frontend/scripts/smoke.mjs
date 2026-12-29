@@ -56,25 +56,26 @@ try {
   const response = await page.goto(base, { waitUntil: 'networkidle2', timeout: 20000 })
   console.log(`HTTP ${response?.status()} ${base}`)
 
-  // 노드 카드가 뜰 때까지 기다린다
-  await page.waitForSelector('.node-card', { timeout: 15000 })
+  // 노드 표가 뜰 때까지 기다린다
+  await page.waitForSelector('.node-row', { timeout: 15000 })
 
   const summary = await page.evaluate(() => ({
     title: document.title,
     brand: document.querySelector('.brand')?.textContent?.trim(),
-    cards: [...document.querySelectorAll('.node-card')].map((el) => ({
-      name: el.querySelector('code')?.textContent,
-      alive: el.querySelector('.dot--ok') !== null,
+    heading: document.querySelector('h1')?.textContent?.trim(),
+    rows: [...document.querySelectorAll('.node-row')].map((el) => ({
+      name: el.querySelector('.node-link')?.textContent,
+      alive: el.dataset.alive === 'true',
       text: el.textContent.replace(/\s+/g, ' ').trim(),
     })),
-    sections: [...document.querySelectorAll('.panel > h2')].map((h) => h.textContent.trim()),
+    sidebar: document.querySelectorAll('.sidebar__node').length,
   }))
 
   console.log(`\ntitle  : ${summary.title}`)
   console.log(`브랜드 : ${summary.brand}`)
-  console.log(`섹션   : ${summary.sections.join(', ')}`)
-  console.log('\n노드 카드:')
-  for (const c of summary.cards) {
+  console.log(`제목   : ${summary.heading}`)
+  console.log('\n노드 표:')
+  for (const c of summary.rows) {
     console.log(`  ${c.alive ? '●' : '○'} ${c.name}`)
     console.log(`     ${c.text.slice(0, 110)}`)
   }
@@ -86,18 +87,18 @@ try {
   console.log('\n확인:')
   expect('타이틀이 AV Config', summary.title === 'AV Config')
   // --new-sensor 를 쓰면 미등록 노드가 하나 더 붙는다
-  expect('노드 카드가 3개 이상', summary.cards.length >= 3)
-  expect('lidar 노드가 살아 있음', summary.cards.some((c) => c.name?.includes('os_driver') && c.alive))
-  expect('perception 노드가 꺼져 있음', summary.cards.some((c) => c.name?.includes('perception') && !c.alive))
-  expect('매핑 모드 표시', summary.cards.some((c) => c.text.includes('ouster_ros')))
-  expect('섹션 수가 카드 수와 맞는다', summary.sections.length >= 3)
+  expect('노드가 3개 이상', summary.rows.length >= 3)
+  expect('lidar 노드가 살아 있음', summary.rows.some((c) => c.name?.includes('os_driver') && c.alive))
+  expect('perception 노드가 꺼져 있음', summary.rows.some((c) => c.name?.includes('perception') && !c.alive))
+  expect('매핑 모드 표시', summary.rows.some((c) => c.text.includes('ouster_ros')))
+  expect('사이드바와 표의 노드 수가 같다', summary.sidebar === summary.rows.length)
 
   // 파라미터 편집 화면으로 이동. 스키마가 매칭된 라이다 노드를 골라야
   // enum/슬라이더/배열 같은 타입별 렌더링을 전부 확인할 수 있다.
   await page.evaluate(() => {
-    const cards = [...document.querySelectorAll('.node-card')]
-    const target = cards.find((c) => c.textContent.includes('os_driver'))
-    if (!target) throw new Error('os_driver 카드를 찾을 수 없다')
+    const links = [...document.querySelectorAll('.node-link')]
+    const target = links.find((a) => a.textContent.includes('os_driver'))
+    if (!target) throw new Error('os_driver 를 찾을 수 없다')
     target.click()
   })
   await page.waitForSelector('.param-row', { timeout: 15000 })
@@ -112,20 +113,20 @@ try {
       select: document.querySelectorAll('select').length,
       textarea: document.querySelectorAll('textarea').length,
     },
-    badges: [...new Set([...document.querySelectorAll('.badge')].map((b) => b.textContent.trim()))],
+    cells: [...new Set([...document.querySelectorAll('.param-row td:nth-last-child(-n+2)')].map((c) => c.textContent.trim()))],
   }))
   console.log('\n파라미터 편집 화면:')
   console.log(`  필드 ${editor.rows}개, drift 경고 ${editor.drift}개`)
   console.log(`  입력 요소 ${JSON.stringify(editor.inputs)}`)
-  console.log(`  배지 ${editor.badges.join(' / ')}`)
+  console.log(`  적용·등급 ${editor.cells.join(' / ')}`)
   expect('파라미터 필드가 렌더링됨', editor.rows > 10)
   expect('enum 은 select 로 렌더링', editor.inputs.select >= 1)
   expect('범위가 있는 숫자는 슬라이더', editor.inputs.range >= 1)
   expect('숫자 입력이 있음', editor.inputs.number >= 1)
   expect('bool 은 체크박스', editor.inputs.checkbox >= 1)
   expect('배열 입력이 있음', editor.inputs.textarea + editor.inputs.text > 0)
-  expect('적용 방식 배지 표시', editor.badges.some((b) => b.includes('재시작')))
-  expect('등급 배지 표시', editor.badges.includes('engineer'))
+  expect('적용 방식 표시', editor.cells.some((b) => b.includes('재시작')))
+  expect('등급 표시', editor.cells.includes('engineer'))
 
   // 값을 바꿔 change set 트레이가 뜨는지
   await page.evaluate(() => {
@@ -145,27 +146,28 @@ try {
 
   // 미등록 노드가 있으면 온보딩 화면을 확인한다 (--new-sensor 로 띄운 경우)
   await page.goto(base, { waitUntil: 'networkidle2' })
-  await page.waitForSelector('.node-card')
+  await page.waitForSelector('.node-row')
   const hasUnregistered = await page.evaluate(() => {
-    const card = [...document.querySelectorAll('.node-card')].find((c) =>
-      c.querySelector('.node-card__badge'),
-    )
-    if (card) card.click()
-    return Boolean(card)
+    const link = document.querySelector('.node-row[data-registered="false"] .node-link')
+    if (link) link.click()
+    return Boolean(link)
   })
 
   if (hasUnregistered) {
+    // 선택 사항이라 접혀 있다
+    await page.waitForSelector('.onboarding button', { timeout: 15000 })
+    await page.click('.onboarding button')
     await page.waitForSelector('.draft', { timeout: 15000 })
     const ob = await page.evaluate(() => ({
-      heading: document.querySelector('.onboarding__head h3')?.textContent?.trim(),
+      heading: document.querySelector('.onboarding h2')?.textContent?.trim(),
       drafts: [...document.querySelectorAll('.draft__head strong')].map((e) =>
         e.textContent.trim(),
       ),
       steps: document.querySelectorAll('.onboarding__steps li').length,
-      todoBadges: [...document.querySelectorAll('.badge--warn')]
+      todoBadges: [...document.querySelectorAll('.todo-count')]
         .map((b) => b.textContent.trim())
         .filter((t) => t.startsWith('TODO')),
-      locked: document.body.textContent.includes('등록되지 않아 변경을 저장할 곳이 없다'),
+      locked: document.body.textContent.includes('등록되지 않아 변경 사항을 저장할 파일이 없습니다'),
       snippetHasNodeName: [...document.querySelectorAll('.draft__code')].some((c) =>
         c.textContent.includes('nodes:'),
       ),
@@ -175,7 +177,7 @@ try {
     console.log(`  초안     : ${ob.drafts.join(' / ')}`)
     console.log(`  절차     : ${ob.steps}단계`)
     console.log(`  TODO 배지: ${ob.todoBadges.join(', ') || '없음'}`)
-    expect('미등록 안내가 뜬다', ob.heading?.includes('등록되지 않은'))
+    expect('미등록 안내가 뜬다', ob.heading?.includes('직접 등록'))
     expect('초안 3종이 보인다', ob.drafts.length === 3)
     expect('절차 8단계가 보인다', ob.steps === 8)
     expect('편집이 잠긴 이유를 설명한다', ob.locked)

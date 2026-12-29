@@ -20,6 +20,10 @@ _yaml = YAML(typ="safe")
 
 class ServicesMap:
     def __init__(self, subsystems: dict[str, Subsystem]) -> None:
+        self.replace(subsystems)
+
+    def replace(self, subsystems: dict[str, Subsystem]) -> None:
+        """내용을 통째로 바꾼다. 이 객체를 나눠 쓰는 쪽이 재시작 없이 새 등록을 본다."""
         self.subsystems = subsystems
         # 노드 -> 서브시스템 이름. 노드가 두 unit 에 중복 등록되면 설정 오류다.
         self._by_node: dict[str, str] = {}

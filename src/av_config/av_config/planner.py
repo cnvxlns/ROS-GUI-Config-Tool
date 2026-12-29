@@ -103,7 +103,7 @@ def build_plan(
                 kind=StepKind.RECONFIGURE,
                 node=node,
                 params=sorted(reconfigure[node]),
-                note="드라이버 전용 서비스로 장치를 재설정한다",
+                note="드라이버 전용 서비스로 장치를 재설정합니다.",
             )
         )
 
@@ -116,7 +116,7 @@ def build_plan(
                 PlanStep(
                     kind=StepKind.RESTART_UNITS,
                     units=sorted(upstream),
-                    note="영향 unit 을 일괄 재시작한다",
+                    note="영향받는 unit을 일괄 재시작합니다.",
                 )
             )
         if downstream:
@@ -124,7 +124,7 @@ def build_plan(
                 PlanStep(
                     kind=StepKind.RESTART_UNITS,
                     units=sorted(downstream),
-                    note="다운스트림은 센서 unit 기동 이후에 올린다",
+                    note="다운스트림 unit은 센서 unit 기동 후 재시작합니다.",
                 )
             )
 

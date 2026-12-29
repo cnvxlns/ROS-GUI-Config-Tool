@@ -55,7 +55,7 @@ async def await_ros_future(ros_future: Any, timeout: float) -> Any:
         return await asyncio.wait_for(bridged, timeout)
     except TimeoutError as exc:
         ros_future.cancel()
-        raise RosCallTimeout(f"{timeout}초 안에 응답 없음") from exc
+        raise RosCallTimeout(f"제한 시간({timeout}초) 초과로 응답 없음") from exc
 
 
 async def wait_service_ready(client: Any, timeout: float) -> None:

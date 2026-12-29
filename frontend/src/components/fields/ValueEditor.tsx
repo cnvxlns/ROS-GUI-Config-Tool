@@ -5,7 +5,7 @@
  * 생성기를 쓰지 않는 이유가 이것이다 — 처리할 타입이 유한하고 평면적이다.
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ParamType, type ParamDTO, type ParamValue } from '../../api/types'
 
 interface Props {
@@ -56,13 +56,44 @@ export function ValueEditor({ param, value, disabled, onChange }: Props) {
     default:
       return (
         <span className="field-note">
-          노드가 이 파라미터를 선언하지 않았다. 편집할 수 없다.
+          노드에 선언되지 않은 파라미터는 편집할 수 없습니다.
         </span>
       )
   }
 }
 
 // --------------------------------------------------------------------------
+
+/**
+ * 입력 중인 글자. 밖에서 값이 바뀌면(되돌리기, 재조회) 따라간다.
+ *
+ * 숫자와 배열은 "1." 같은 중간 상태를 허용하려고 글자를 따로 들고 있다. 그래서
+ * 변경을 되돌려도 글자가 남아, 저장값 칸에 저장되지 않은 값이 보일 수 있다.
+ * 방금 친 글자가 만든 값이면 건드리지 않는다.
+ */
+function useDraftText(value: ParamValue, format: (value: ParamValue) => string) {
+  const [text, setText] = useState(() => format(value))
+  const [error, setError] = useState<string | null>(null)
+  const [sent, setSent] = useState(() => format(value))
+  const external = format(value)
+
+  useEffect(() => {
+    if (external === sent) return
+    setText(external)
+    setSent(external)
+    setError(null)
+    // sent 는 비교 기준일 뿐이다. 값이 바뀔 때만 맞춘다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [external])
+
+  return { text, setText, error, setError, markSent: (v: ParamValue) => setSent(format(v)) }
+}
+
+const numberText = (value: ParamValue) => (value === null ? '' : String(value))
+const listText = (separator: string) => (value: ParamValue) =>
+  Array.isArray(value) ? value.join(separator) : ''
+const commaText = listText(', ')
+const lineText = listText('\n')
 
 function BoolField({
   value,
@@ -90,25 +121,25 @@ function NumberField({
   integer,
 }: Props & { integer: boolean }) {
   const range = integer ? param.integer_range : param.floating_point_range
-  const [text, setText] = useState(value === null ? '' : String(value))
-  const [error, setError] = useState<string | null>(null)
+  const { text, setText, error, setError, markSent } = useDraftText(value, numberText)
 
   const commit = (raw: string) => {
     setText(raw)
     if (raw.trim() === '') {
-      setError('값이 비어 있다')
+      setError('값을 입력하세요')
       return
     }
     const parsed = integer ? Number.parseInt(raw, 10) : Number.parseFloat(raw)
     if (Number.isNaN(parsed)) {
-      setError(integer ? '정수가 아니다' : '숫자가 아니다')
+      setError(integer ? '정수가 아닙니다' : '숫자가 아닙니다')
       return
     }
     if (range && (parsed < range.from_value || parsed > range.to_value)) {
-      setError(`허용 범위 ${range.from_value} ~ ${range.to_value}`)
+      setError(`허용 범위: ${range.from_value}~${range.to_value}`)
       return
     }
     setError(null)
+    markSent(parsed)
     onChange(parsed)
   }
 
@@ -149,7 +180,7 @@ function StringField({ param, value, disabled, onChange }: Props) {
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       >
-        {value === null && <option value="">— 선택 —</option>}
+        {value === null && <option value="">선택</option>}
         {param.enum_values.map((option) => (
           <option key={option} value={option}>
             {option}
@@ -193,12 +224,22 @@ function BoolArrayField({
           <span>[{index}]</span>
         </label>
       ))}
-      <button type="button" disabled={disabled} onClick={() => onChange([...items, false])}>
+      <button
+        type="button"
+        className="button button--small"
+        disabled={disabled}
+        onClick={() => onChange([...items, false])}
+      >
         + 추가
       </button>
       {items.length > 0 && (
-        <button type="button" disabled={disabled} onClick={() => onChange(items.slice(0, -1))}>
-          − 마지막 삭제
+        <button
+          type="button"
+          className="button button--small"
+          disabled={disabled}
+          onClick={() => onChange(items.slice(0, -1))}
+        >
+          − 마지막 항목 삭제
         </button>
       )}
     </div>
@@ -211,15 +252,14 @@ function NumberArrayField({
   onChange,
   integer,
 }: Pick<Props, 'value' | 'disabled' | 'onChange'> & { integer: boolean }) {
-  const initial = Array.isArray(value) ? value.join(', ') : ''
-  const [text, setText] = useState(initial)
-  const [error, setError] = useState<string | null>(null)
+  const { text, setText, error, setError, markSent } = useDraftText(value, commaText)
 
   const commit = (raw: string) => {
     setText(raw)
     const trimmed = raw.trim()
     if (trimmed === '') {
       setError(null)
+      markSent([])
       onChange([])
       return
     }
@@ -228,12 +268,13 @@ function NumberArrayField({
     for (const part of parts) {
       const num = integer ? Number.parseInt(part, 10) : Number.parseFloat(part)
       if (Number.isNaN(num) || (integer && !/^-?\d+$/.test(part))) {
-        setError(`"${part}" 는 ${integer ? '정수' : '숫자'}가 아니다`)
+        setError(`${integer ? '정수' : '숫자'}가 아닙니다: "${part}"`)
         return
       }
       parsed.push(num)
     }
     setError(null)
+    markSent(parsed)
     onChange(parsed)
   }
 
@@ -243,7 +284,7 @@ function NumberArrayField({
         type="text"
         value={text}
         disabled={disabled}
-        placeholder="쉼표로 구분"
+        placeholder="쉼표(,)로 구분"
         onChange={(e) => commit(e.target.value)}
       />
       {error && <span className="field-error">{error}</span>}
@@ -256,17 +297,17 @@ function StringArrayField({
   disabled,
   onChange,
 }: Pick<Props, 'value' | 'disabled' | 'onChange'>) {
-  const initial = Array.isArray(value) ? (value as string[]).join('\n') : ''
-  const [text, setText] = useState(initial)
+  const { text, setText, markSent } = useDraftText(value, lineText)
   return (
     <textarea
       rows={Math.min(8, Math.max(2, text.split('\n').length))}
       value={text}
       disabled={disabled}
-      placeholder="한 줄에 하나"
+      placeholder="한 줄에 하나씩 입력"
       onChange={(e) => {
         setText(e.target.value)
         const lines = e.target.value.split('\n').filter((line) => line.trim() !== '')
+        markSent(lines)
         onChange(lines)
       }}
     />

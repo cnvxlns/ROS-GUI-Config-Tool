@@ -49,13 +49,13 @@ export function OnboardingForm({
 
   return (
     <div className="onboarding__form stack">
-      <h4>채워야 할 자리</h4>
+      <h3>추가 입력 항목</h3>
       <p className="small muted">
-        ROS 가 알려줄 수 없는 것만 묻는다. 고른 값은 아래 초안에 바로 반영된다.
-        저장하지는 않는다 — 복사하거나 내려받아 리포에 커밋한다.
+        ROS에서 자동으로 수집할 수 없는 항목만 입력받습니다. 입력한 값은 아래 초안에 즉시
+        반영되며 자동 저장되지 않으므로, 복사하거나 다운로드해 저장소에 커밋하세요.
       </p>
 
-      <fieldset className="onboarding__fieldset">
+      <fieldset className="fieldset">
         <legend>서브시스템 (services.yaml)</legend>
 
         <label className="field">
@@ -73,7 +73,7 @@ export function OnboardingForm({
         {topics.length > 0 ? (
           <div className="field">
             <span>
-              기대 주기 <span className="small muted">(공칭값. 지금 측정값이 아니다)</span>
+              기대 주기 <span className="small muted">(공칭값 입력 · 현재 측정값이 아님)</span>
             </span>
             {topics.map((topic) => (
               <label key={topic} className="field field--inline">
@@ -105,17 +105,17 @@ export function OnboardingForm({
               }
             />
             <span>
-              감시할 토픽이 없다 <span className="small muted">(확인했다)</span>
+              감시할 토픽 없음 <span className="small muted">(확인 완료)</span>
             </span>
           </label>
         )}
       </fieldset>
 
-      <fieldset className="onboarding__fieldset">
+      <fieldset className="fieldset">
         <legend>스키마</legend>
 
         <label className="field">
-          <span>드라이버 패키지 이름</span>
+          <span>드라이버 패키지명</span>
           <input
             type="text"
             value={choices.driver ?? ''}
@@ -134,16 +134,16 @@ export function OnboardingForm({
               }
             />
             <span>
-              드라이버 전용 서비스가 없다{' '}
-              <span className="small muted">(ros2 service list 로 확인했다)</span>
+              드라이버 전용 서비스 없음{' '}
+              <span className="small muted">(ros2 service list로 확인 완료)</span>
             </span>
           </label>
         )}
 
         <div className="field">
           <span>
-            모든 파라미터의 기본값{' '}
-            <span className="small muted">예외는 아래에서 덮는다</span>
+            전체 파라미터 기본값{' '}
+            <span className="small muted">개별 예외는 아래에서 지정합니다</span>
           </span>
           <div className="onboarding__defaults">
             <Pick
@@ -153,7 +153,7 @@ export function OnboardingForm({
               onPick={(value) => patch({ layer: (value || null) as Layer | null })}
             />
             <Pick
-              label="적용"
+              label="적용 방식"
               options={APPLY_METHODS}
               value={choices.apply ?? ''}
               onPick={(value) =>
@@ -174,7 +174,7 @@ export function OnboardingForm({
         {isDevice && (
           <label className="field">
             <span>
-              조회 서비스 <span className="small muted">device 계층은 필수다 (§4.4)</span>
+              조회 서비스 <span className="small muted">device 계층 필수 항목</span>
             </span>
             <input
               type="text"
@@ -185,8 +185,8 @@ export function OnboardingForm({
               }
             />
             <span className="small muted">
-              장치가 값을 거부하거나 보정한 경우를 감지하려면 노드 파라미터가 아니라
-              장치에서 되읽어야 한다.
+              장치가 값을 거부하거나 보정한 경우를 감지하려면 노드 파라미터가 아닌 장치에서
+              직접 값을 조회해야 합니다.
             </span>
           </label>
         )}
@@ -198,13 +198,14 @@ export function OnboardingForm({
             파라미터별 예외 ({editableParams.length}개 중{' '}
             {Object.keys(choices.params ?? {}).length}개 지정)
           </summary>
-          <table className="onboarding__table">
+          <div className="table-scroll">
+          <table className="table onboarding__table">
             <thead>
               <tr>
                 <th>파라미터</th>
                 <th>라벨</th>
                 <th>계층</th>
-                <th>적용</th>
+                <th>적용 방식</th>
                 <th>등급</th>
                 {isDevice && <th>json_path</th>}
               </tr>
@@ -221,7 +222,7 @@ export function OnboardingForm({
                       <input
                         type="text"
                         value={pick.label ?? ''}
-                        placeholder="이름 그대로"
+                        placeholder="파라미터 이름 사용"
                         onChange={(event) =>
                           patchParam(name, { label: event.target.value || null })
                         }
@@ -270,6 +271,7 @@ export function OnboardingForm({
               })}
             </tbody>
           </table>
+          </div>
         </details>
       )}
     </div>
@@ -280,7 +282,7 @@ function Pick({
   label,
   options,
   value,
-  placeholder = '고르지 않음',
+  placeholder = '미선택',
   onPick,
 }: {
   label?: string

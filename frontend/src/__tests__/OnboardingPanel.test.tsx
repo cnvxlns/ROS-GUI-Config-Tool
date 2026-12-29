@@ -42,6 +42,12 @@ const unregistered = makeNode({
   display_mode: 'raw',
 })
 
+async function openPanel() {
+  const view = renderWithQuery(<OnboardingPanel node={unregistered} />)
+  await userEvent.click(screen.getByRole('button', { name: '설정 초안 보기' }))
+  return view
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('OnboardingPanel', () => {
@@ -51,32 +57,34 @@ describe('OnboardingPanel', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('미등록 노드는 읽기 전용임을 알린다', async () => {
+  it('미등록 노드에는 선택 사항으로 접혀 있다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
     renderWithQuery(<OnboardingPanel node={unregistered} />)
-    expect(screen.getByText(/services.yaml 에 등록되지 않은 노드/)).toBeTruthy()
-    expect(screen.getByText(/읽기 전용이다/)).toBeTruthy()
+    expect(screen.getByText(/고급 \(선택\): 직접 등록/)).toBeTruthy()
+    // 등록에 필수가 아니므로 접혀 있고, 어디서 등록하는지 알려준다
+    expect(screen.queryByText('1. services.yaml 등록')).toBeNull()
+    expect(screen.getByText('노드 등록')).toBeTruthy()
   })
 
   it('스키마만 없는 등록된 노드에는 다른 안내를 보여준다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
     const node = makeNode({ registered: true, schema_driver: null, display_mode: 'raw' })
     renderWithQuery(<OnboardingPanel node={node} />)
-    expect(screen.getByText('스키마가 없는 노드다')).toBeTruthy()
-    expect(screen.getByText(/장치 계층 반영 여부를 검증할 수 없다/)).toBeTruthy()
+    expect(screen.getByText('고급 (선택): 스키마 추가')).toBeTruthy()
+    expect(screen.getByText(/장치 계층의 반영 여부를 검증할 수 없습니다/)).toBeTruthy()
   })
 
-  it('미등록 노드는 초안이 바로 펼쳐진다', async () => {
+  it('펼치면 초안 3종이 나온다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
-    await waitFor(() => expect(screen.getByText('1. services.yaml 에 등록')).toBeTruthy())
-    expect(screen.getByText('2. parameter file 생성')).toBeTruthy()
-    expect(screen.getByText('3. 스키마 작성')).toBeTruthy()
+    await openPanel()
+    await waitFor(() => expect(screen.getByText('1. services.yaml 등록')).toBeTruthy())
+    expect(screen.getByText('2. 파라미터 파일 생성')).toBeTruthy()
+    expect(screen.getByText('3. 스키마 파일 작성')).toBeTruthy()
   })
 
   it('절차의 완료 여부를 표시한다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    const { container } = renderWithQuery(<OnboardingPanel node={unregistered} />)
+    const { container } = await openPanel()
     await waitFor(() => expect(screen.getByText('스키마 파일 작성')).toBeTruthy())
     expect(container.querySelectorAll('.step--done')).toHaveLength(1)   // 3번
     expect(container.querySelectorAll('.step--todo')).toHaveLength(1)   // 5번
@@ -85,16 +93,16 @@ describe('OnboardingPanel', () => {
 
   it('TODO 개수를 세어 보여준다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
     // schema_draft 에 TODO 가 2개 있다
     await waitFor(() => expect(screen.getByText('TODO 2')).toBeTruthy())
   })
 
   it('스키마 초안에는 사람이 채워야 한다는 경고가 붙는다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
     await waitFor(() =>
-      expect(screen.getByText(/layer \/ apply \/ tier 는 ROS 가 알려줄 수 없다/)).toBeTruthy(),
+      expect(screen.getByText(/layer \/ apply \/ tier는 ROS에서 자동으로 수집할 수 없습니다/)).toBeTruthy(),
     )
   })
 
@@ -104,7 +112,7 @@ describe('OnboardingPanel', () => {
     vi.stubGlobal('navigator', {
       clipboard: { writeText: async (t: string) => void written.push(t) },
     })
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
     await waitFor(() => expect(screen.getAllByRole('button', { name: '복사' })).toHaveLength(3))
 
     await userEvent.click(screen.getAllByRole('button', { name: '복사' })[0]!)
@@ -114,7 +122,7 @@ describe('OnboardingPanel', () => {
 
   it('알림을 그대로 보여준다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
     await waitFor(() =>
       expect(screen.getByText(/변경을 저장할 곳이 없다/)).toBeTruthy(),
     )
@@ -122,34 +130,34 @@ describe('OnboardingPanel', () => {
 
   it('접기 버튼으로 초안을 숨긴다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
-    await waitFor(() => expect(screen.getByText('1. services.yaml 에 등록')).toBeTruthy())
+    await openPanel()
+    await waitFor(() => expect(screen.getByText('1. services.yaml 등록')).toBeTruthy())
     await userEvent.click(screen.getByRole('button', { name: '접기' }))
-    expect(screen.queryByText('1. services.yaml 에 등록')).toBeNull()
-    expect(screen.getByRole('button', { name: '등록 방법 보기' })).toBeTruthy()
+    expect(screen.queryByText('1. services.yaml 등록')).toBeNull()
+    expect(screen.getByRole('button', { name: '설정 초안 보기' })).toBeTruthy()
   })
   // ------------------------------------------------ TODO 채우기 폼 (§12.2)
 
   it('ROS 가 알려줄 수 없는 자리만 폼으로 묻는다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
 
-    await waitFor(() => expect(screen.getByText('채워야 할 자리')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('추가 입력 항목')).toBeTruthy())
     expect(screen.getByText('launch 명령')).toBeTruthy()
-    expect(screen.getByText('드라이버 패키지 이름')).toBeTruthy()
+    expect(screen.getByText('드라이버 패키지명')).toBeTruthy()
     // 기본값 드롭다운과 파라미터별 예외 표의 머리글에 각각 나온다
     expect(screen.getAllByText('계층').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('적용').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('적용 방식').length).toBeGreaterThan(0)
     expect(screen.getAllByText('등급').length).toBeGreaterThan(0)
   })
 
   it('기대 주기는 자동으로 채우지 않고 사람에게 묻는다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
 
     await waitFor(() => expect(screen.getByText('/gnss/fix')).toBeTruthy())
     // 측정값을 기대값으로 굳히면 성능 저하가 영구히 정상으로 기록된다
-    expect(screen.getByText(/공칭값. 지금 측정값이 아니다/)).toBeTruthy()
+    expect(screen.getByText(/공칭값 입력 · 현재 측정값이 아님/)).toBeTruthy()
   })
 
   it('고른 값을 서버로 보내 초안을 다시 만든다', async () => {
@@ -161,8 +169,8 @@ describe('OnboardingPanel', () => {
         return { ...DRAFT, todo_count: 0, schema_draft: 'driver: ouster_ros\n' }
       }),
     )
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
-    await waitFor(() => expect(screen.getByText('채워야 할 자리')).toBeTruthy())
+    await openPanel()
+    await waitFor(() => expect(screen.getByText('추가 입력 항목')).toBeTruthy())
 
     await userEvent.type(screen.getByPlaceholderText('ouster_ros'), 'gnss_imu_driver')
 
@@ -175,11 +183,11 @@ describe('OnboardingPanel', () => {
 
   it('남은 자리가 있으면 왜 위험한지 알린다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
     await waitFor(() =>
-      expect(screen.getByText(/채우지 않은 자리가 2개 남았다/)).toBeTruthy(),
+      expect(screen.getByText(/입력하지 않은 항목\(TODO\)이 2개 남아 있습니다/)).toBeTruthy(),
     )
-    expect(screen.getByText(/적용 방식이 틀린 채로/)).toBeTruthy()
+    expect(screen.getByText(/잘못된 적용 방식으로 처리될 수 있습니다/)).toBeTruthy()
   })
 
   it('다 채우면 그대로 쓸 수 있다고 알린다', async () => {
@@ -191,20 +199,20 @@ describe('OnboardingPanel', () => {
         schema_draft: 'driver: gnss_imu_driver\n',
       })),
     )
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
-    await waitFor(() => expect(screen.getByText('채워야 할 자리')).toBeTruthy())
+    await openPanel()
+    await waitFor(() => expect(screen.getByText('추가 입력 항목')).toBeTruthy())
 
     await userEvent.type(screen.getByPlaceholderText('ouster_ros'), 'x')
 
     await waitFor(() =>
-      expect(screen.getByText(/채워야 할 자리를 모두 채웠다/)).toBeTruthy(),
+      expect(screen.getByText(/필수 항목을 모두 입력했습니다/)).toBeTruthy(),
     )
   })
 
   it('device 계층을 고르면 조회 서비스를 묻는다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': DRAFT }, () => DRAFT))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
-    await waitFor(() => expect(screen.getByText('채워야 할 자리')).toBeTruthy())
+    await openPanel()
+    await waitFor(() => expect(screen.getByText('추가 입력 항목')).toBeTruthy())
 
     // §4.4: device 계층은 readback_via 가 필수다
     expect(screen.queryByPlaceholderText('/ouster/get_config')).toBeNull()
@@ -223,9 +231,9 @@ describe('OnboardingPanel', () => {
       schema_draft: '# 아래 TODO 를 모두 채워야 한다\ndriver: gnss_imu_driver\n',
     }
     vi.stubGlobal('fetch', stubFetch({ '/onboarding': headerOnly }))
-    renderWithQuery(<OnboardingPanel node={unregistered} />)
+    await openPanel()
 
-    await waitFor(() => expect(screen.getByText('3. 스키마 작성')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('3. 스키마 파일 작성')).toBeTruthy())
     expect(screen.queryByText(/^TODO \d/)).toBeNull()
   })
 })
@@ -236,7 +244,7 @@ describe('파라미터 서비스에 닿지 않는 노드 (§5.3)', () => {
       new Response(
         JSON.stringify({
           detail:
-            '/transform_listener_impl_5b043ac74e90: 파라미터 서비스에 접근할 수 없다 ' +
+            '/transform_listener_impl_5b043ac74e90: 파라미터 서비스에 접근할 수 없습니다' +
             '(/transform_listener_impl_5b043ac74e90/list_parameters).',
         }),
         { status: 503, headers: { 'Content-Type': 'application/json' } },
@@ -245,9 +253,9 @@ describe('파라미터 서비스에 닿지 않는 노드 (§5.3)', () => {
     renderWithQuery(<ParamEditor node="/transform_listener_impl_5b043ac74e90" />)
 
     await waitFor(() =>
-      expect(screen.getByText(/파라미터 서비스에 접근할 수 없다/)).toBeTruthy(),
+      expect(screen.getByText(/파라미터 서비스에 접근할 수 없습니다/)).toBeTruthy(),
     )
-    expect(screen.getByText(/노드가 사라진 것은 아니다/)).toBeTruthy()
+    expect(screen.getByText(/ROS 그래프에서 실행 중으로 표시되지만/)).toBeTruthy()
     // 상태 코드는 사유 앞에 붙여 보여주지 않는다
     expect(screen.queryByText(/^503 /)).toBeNull()
   })

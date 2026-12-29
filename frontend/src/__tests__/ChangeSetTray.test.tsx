@@ -1,6 +1,6 @@
 /** 변경 검토와 적용 (명세 §8.1, §8.2, §6.1). */
 
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeSetTray } from '../components/ChangeSetTray'
@@ -75,11 +75,11 @@ describe('ChangeSetTray', () => {
     useChangeSet.getState().setChange(change())
     renderWithQuery(<ChangeSetTray />)
 
-    expect(screen.getByText('변경 1건')).toBeTruthy()
+    expect(screen.getByText('변경 1건 검토')).toBeTruthy()
     expect(screen.getByText('1024x10')).toBeTruthy()
     expect(screen.getByText('2048x10')).toBeTruthy()
     await waitFor(() =>
-      expect(screen.getByText('재시작 대상 unit 1개')).toBeTruthy(),
+      expect(screen.getByText('재시작 대상 unit 1개 · 중단 노드 2개')).toBeTruthy(),
     )
   })
 
@@ -88,18 +88,67 @@ describe('ChangeSetTray', () => {
     useChangeSet.getState().setChange(change())
     renderWithQuery(<ChangeSetTray />)
     // NODES 의 두 노드가 같은 unit 이므로 둘 다 나와야 한다
-    await waitFor(() => expect(screen.getByText(/노드 2개가 함께 중단된다/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/중단 노드 2개/)).toBeTruthy())
     expect(screen.getByText('/ouster/imu_publisher')).toBeTruthy()
   })
 
-  it('전역 설정 변경은 센서 스택 전체 재시작을 경고한다', async () => {
+  it('전역 설정 변경은 다른 unit 에도 번진다고 경고한다', async () => {
     vi.stubGlobal('fetch', stubFetch({ '/safety': SAFETY_OPEN, '/nodes': NODES }))
     useChangeSet
       .getState()
       .setChange(change({ param: 'sensor_frame', globalRef: 'frames.lidar_top' }))
     renderWithQuery(<ChangeSetTray />)
-    expect(screen.getByText('전역 설정 변경 1건')).toBeTruthy()
-    expect(screen.getByText(/센서 스택/)).toBeTruthy()
+    expect(screen.getByText(/전역 설정 파라미터\(sensor_frame\)입니다/)).toBeTruthy()
+  })
+
+  it('공유 파일을 고치면 그 파일을 쓰는 unit 을 모두 센다', async () => {
+    const shared = {
+      ...NODES,
+      nodes: [
+        makeNode(),
+        makeNode({
+          name: '/velodyne/driver',
+          subsystem: 'lidar_front',
+          unit: 'av-lidar-front.service',
+          param_files: ['params/lidar_front.yaml', 'params/global.yaml'],
+        }),
+      ],
+    }
+    const plan = {
+      steps: [],
+      restart_units: ['av-lidar-top.service'],
+      impacted_nodes: ['/ouster/os_driver'],
+      global_params: [],
+      touches_global_file: true,
+      files_to_write: ['params/global.yaml'],
+    }
+    vi.stubGlobal(
+      'fetch',
+      stubFetch({ '/safety': SAFETY_OPEN, '/nodes': shared }, () => ({
+        ...SUCCESS,
+        status: 'dry_run',
+        plan,
+      })),
+    )
+    useChangeSet.getState().setChange(change({ file: 'params/global.yaml' }))
+    renderWithQuery(<ChangeSetTray />)
+
+    // 화면이 아는 것은 상한뿐이다
+    expect(
+      await screen.findByRole('button', { name: 'unit 최대 2개 재시작 후 적용' }),
+    ).toBeTruthy()
+    expect(screen.getByText('av-lidar-front.service')).toBeTruthy()
+
+    // 검증하면 백엔드가 계산한 계획으로 바뀐다
+    await userEvent.click(screen.getByRole('button', { name: '검증만 실행' }))
+    expect(
+      await screen.findByRole('button', { name: 'unit 1개 재시작 후 적용' }),
+    ).toBeTruthy()
+    expect(screen.queryByText('av-lidar-front.service')).toBeNull()
+
+    // 그 뒤에 변경을 고치면 검증 결과는 더는 맞지 않는다
+    act(() => useChangeSet.getState().setChange(change({ value: '512x10', file: 'params/global.yaml' })))
+    expect(screen.getByRole('button', { name: 'unit 최대 2개 재시작 후 적용' })).toBeTruthy()
   })
 
   it('안전 게이트가 잠겨 있으면 적용 버튼을 비활성화하고 사유를 보여준다', async () => {
@@ -108,12 +157,12 @@ describe('ChangeSetTray', () => {
     renderWithQuery(<ChangeSetTray />)
 
     await waitFor(() => {
-      const apply = screen.getByRole('button', { name: '적용' }) as HTMLButtonElement
+      const apply = screen.getByRole('button', { name: /적용$/ }) as HTMLButtonElement
       expect(apply.disabled).toBe(true)
     })
     expect(screen.getByText(/enforce 모드에서는 잠금으로 간주한다/)).toBeTruthy()
     // 검증만 하는 것은 잠겨도 가능하다
-    expect((screen.getByRole('button', { name: /dry run/ }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('button', { name: '검증만 실행' }) as HTMLButtonElement).disabled).toBe(
       false,
     )
   })
@@ -132,11 +181,11 @@ describe('ChangeSetTray', () => {
     renderWithQuery(<ChangeSetTray />)
 
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: '적용' }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole('button', { name: /적용$/ }) as HTMLButtonElement).disabled).toBe(
         false,
       ),
     )
-    await userEvent.click(screen.getByRole('button', { name: '적용' }))
+    await userEvent.click(screen.getByRole('button', { name: /적용$/ }))
 
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0]?.path).toBe('/changesets')
@@ -158,7 +207,7 @@ describe('ChangeSetTray', () => {
     )
     useChangeSet.getState().setChange(change())
     renderWithQuery(<ChangeSetTray />)
-    await userEvent.click(screen.getByRole('button', { name: /dry run/ }))
+    await userEvent.click(screen.getByRole('button', { name: '검증만 실행' }))
     await waitFor(() => expect(posted).toHaveLength(1))
     expect((posted[0]?.body as { dry_run: boolean }).dry_run).toBe(true)
   })
@@ -170,7 +219,7 @@ describe('ChangeSetTray', () => {
     )
     useChangeSet.getState().setChange(change())
     renderWithQuery(<ChangeSetTray />)
-    await userEvent.click(screen.getByRole('button', { name: '적용' }))
+    await userEvent.click(screen.getByRole('button', { name: /적용$/ }))
 
     await waitFor(() => expect(screen.getByText('적용 완료')).toBeTruthy())
     expect(useChangeSet.getState().changes).toHaveLength(0)
@@ -200,10 +249,10 @@ describe('ChangeSetTray', () => {
     )
     useChangeSet.getState().setChange(change())
     renderWithQuery(<ChangeSetTray />)
-    await userEvent.click(screen.getByRole('button', { name: '적용' }))
+    await userEvent.click(screen.getByRole('button', { name: /적용$/ }))
 
     await waitFor(() =>
-      expect(screen.getByText('거부됨 — 아무것도 바뀌지 않았다')).toBeTruthy(),
+      expect(screen.getByText('적용 거부 — 변경 사항이 적용되지 않았습니다')).toBeTruthy(),
     )
     expect(screen.getByText(/허용 값이 아니다/)).toBeTruthy()
     // 사용자가 고쳐서 다시 낼 수 있어야 하므로 목록은 남긴다
@@ -227,7 +276,7 @@ describe('ChangeSetTray', () => {
     })
     useChangeSet.getState().setChange(change())
     renderWithQuery(<ChangeSetTray />)
-    await userEvent.click(screen.getByRole('button', { name: '적용' }))
+    await userEvent.click(screen.getByRole('button', { name: /적용$/ }))
     await waitFor(() =>
       expect(screen.getByText(/이미 실행 중인 change set/)).toBeTruthy(),
     )

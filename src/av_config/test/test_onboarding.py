@@ -177,7 +177,7 @@ def test_param_file_draft_skips_read_only(params):
 def test_param_file_draft_handles_empty_params():
     text = param_file_draft(NODE, [])
     assert yaml.load(text) is not None
-    assert "수집된 값이 없다" in text
+    assert "수집된 값이 없습니다" in text
 
 
 # ---------------------------------------------------------------- 스키마
@@ -220,7 +220,7 @@ def test_schema_draft_records_collected_facts(params):
     assert "타입 int" in text
     assert "범위 9600.0 ~ 921600.0" in text
     assert "현재값 460800" in text
-    assert "드라이버가 read_only 로 선언" in text
+    assert "드라이버에서 read_only로 선언" in text
 
 
 @pytest.mark.parametrize("name", ["frame_id", "sensor_frame", "base_frame_id"])
@@ -237,7 +237,7 @@ def test_schema_draft_does_not_hint_global_ref_for_other_params():
 
 
 def test_schema_draft_warns_about_device_layer(params):
-    assert "readback_via 가 필수" in schema_draft(NODE, params, [])
+    assert "readback_via 설정이 필수" in schema_draft(NODE, params, [])
 
 
 def test_schema_draft_with_no_params_still_parses():

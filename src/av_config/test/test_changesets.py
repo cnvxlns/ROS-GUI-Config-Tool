@@ -508,7 +508,7 @@ def test_readback_mismatch_rolls_back_with_revert(rig: Rig):
     assert len(log) == 3                                 # 초기 + 변경 + revert
     assert log[0].subject.startswith("Revert")
     failed = [r for r in result.results if not r.success]
-    assert "장치가 값을 거부했거나 보정했다" in (failed[0].reason or "")
+    assert "장치가 값을 거부했거나 보정했습니다" in (failed[0].reason or "")
 
 
 def test_readback_source_is_the_device_path_for_device_layer(rig: Rig):
@@ -551,7 +551,7 @@ def test_persistent_apply_failure_is_dangerous(rig: Rig):
         rig, changes=[ChangeRequest(node=LIDAR, param="lidar_mode", value="2048x10")]
     )
     assert result.status is ChangeSetStatus.ROLLBACK_FAILED
-    assert "수동 조치가 필요하다" in (result.message or "")
+    assert "수동 조치가 필요합니다" in (result.message or "")
     # 파일은 revert 되었으므로 이력에는 남는다
     assert saved(rig, "lidar_mode") == "1024x10"
 
@@ -637,7 +637,7 @@ def test_restart_waits_for_services_not_just_node_name(rig: Rig, monkeypatch):
     )
 
     assert result.status is not ChangeSetStatus.SUCCEEDED
-    assert "서비스가 아직 뜨지 않은" in (result.message or ""), result.message
+    assert "서비스가 준비되지 않은" in (result.message or ""), result.message
 
 
 def test_restart_proceeds_once_services_are_up(rig: Rig, monkeypatch):
@@ -674,7 +674,7 @@ def test_rollback_failure_is_reported_as_dangerous(rig: Rig):
         changes=[ChangeRequest(node=LIDAR, param="sensor_hostname", value="192.168.1.200")],
     )
     assert result.status is ChangeSetStatus.ROLLBACK_FAILED
-    assert "수동 조치가 필요하다" in (result.message or "")
+    assert "수동 조치가 필요합니다" in (result.message or "")
 
 
 # ---------------------------------------------------------------- 동시성

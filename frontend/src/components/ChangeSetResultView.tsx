@@ -20,20 +20,26 @@ export function ChangeSetResultView({
 
   const status = result?.status
   const tone =
-    status === 'succeeded' || status === 'dry_run'
-      ? 'panel'
+    !status || status === 'running' || status === 'succeeded' || status === 'dry_run'
+      ? 'result'
       : status === 'rollback_failed'
-        ? 'panel panel--error'
-        : 'panel panel--warn'
+        ? 'result result--error'
+        : 'result result--warn'
 
   const currentStage = result?.stage ?? liveStage ?? 'validate'
-  const reached = STAGES.indexOf(currentStage as (typeof STAGES)[number])
+  // 끝난 change set 의 stage 는 'done' 이라 목록에 없다. 전부 지난 것으로 표시한다.
+  const reached =
+    status === 'succeeded'
+      ? STAGES.length
+      : status === 'dry_run'
+        ? STAGES.indexOf('save') // 검증과 계획까지만 했다
+        : STAGES.indexOf(currentStage as (typeof STAGES)[number])
 
   return (
-    <div className={tone}>
-      <h4>
+    <div className={tone} role="status">
+      <h3>
         {status ? STATUS_LABEL[status] : `진행 중 — ${STAGE_LABEL[currentStage] ?? currentStage}`}
-      </h4>
+      </h3>
 
       <ol className="stages">
         {STAGES.map((stage, index) => (
@@ -44,7 +50,7 @@ export function ChangeSetResultView({
                 ? ''
                 : index < reached
                   ? 'stage stage--done'
-                  : index === reached
+                  : index === reached && status !== 'dry_run'
                     ? 'stage stage--current'
                     : 'stage'
             }
@@ -58,7 +64,7 @@ export function ChangeSetResultView({
 
       {result && result.issues.length > 0 && (
         <>
-          <h5>검증 실패 {result.issues.length}건</h5>
+          <h4>검증 실패 {result.issues.length}건</h4>
           <ul className="small">
             {result.issues.map((issue, index) => (
               <li key={index}>
@@ -72,14 +78,15 @@ export function ChangeSetResultView({
 
       {result && result.results.length > 0 && (
         <>
-          <h5>반영 확인</h5>
-          <table className="diff">
+          <h4>반영 확인</h4>
+          <div className="table-scroll">
+          <table className="table">
             <thead>
               <tr>
                 <th>대상</th>
-                <th>요청</th>
-                <th>실제</th>
-                <th>출처</th>
+                <th>요청값</th>
+                <th>실제값</th>
+                <th>조회 출처</th>
                 <th>결과</th>
               </tr>
             </thead>
@@ -87,18 +94,17 @@ export function ChangeSetResultView({
               {result.results.map((entry, index) => (
                 <tr key={index}>
                   <td>
-                    <code className="small">{entry.node}</code>
-                    <br />
-                    <strong>{entry.param}</strong>
+                    <div className="mono">{entry.param}</div>
+                    <div className="mono sub">{entry.node}</div>
                   </td>
                   <td className="mono">{formatValue(entry.requested)}</td>
                   <td className="mono">{formatValue(entry.actual)}</td>
                   <td className="small muted">{entry.readback_source ?? '—'}</td>
                   <td>
                     {entry.success ? (
-                      <span className="badge badge--info">통과</span>
+                      <span className="strong">통과</span>
                     ) : (
-                      <span className="badge badge--danger" title={entry.reason ?? ''}>
+                      <span className="error strong">
                         실패
                       </span>
                     )}
@@ -108,6 +114,7 @@ export function ChangeSetResultView({
               ))}
             </tbody>
           </table>
+          </div>
         </>
       )}
 

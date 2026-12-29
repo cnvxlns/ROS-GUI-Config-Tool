@@ -49,7 +49,7 @@ def _to_parameter_value(ptype: int, value: Any) -> ParameterValue:
     elif ptype == ParamType.STRING_ARRAY:
         pv.string_array_value = [str(b) for b in value]
     else:
-        raise ApplyError(f"적용할 수 없는 파라미터 타입 {ptype}")
+        raise ApplyError(f"적용할 수 없는 파라미터 타입입니다({ptype}).")
     return pv
 
 
@@ -95,8 +95,8 @@ class Applier:
             # 서비스 계약 위반이다. 어느 파라미터가 성공했는지 알 수 없으므로
             # 성공으로 넘기지 않는다. 호출자가 롤백한다.
             raise ApplyError(
-                f"{fq}/set_parameters 가 요청 {len(names)}개에 결과 "
-                f"{len(response.results)}개를 돌려줬다. 반영 여부를 판단할 수 없다."
+                f"{fq}/set_parameters 요청({len(names)}건)과 응답({len(response.results)}건) "
+                "개수가 일치하지 않아 반영 여부를 판단할 수 없습니다."
             )
         out: dict[str, str | None] = {}
         for name, result in zip(names, response.results, strict=True):
@@ -130,8 +130,8 @@ class Applier:
         if ref.request_field is not None:
             if not hasattr(request, ref.request_field):
                 raise ApplyError(
-                    f"{ref.service} 요청에 {ref.request_field} 필드가 없다. "
-                    "스키마의 apply_via.request_field 를 확인하라."
+                    f"{ref.service} 요청 메시지에 {ref.request_field} 필드가 없습니다. "
+                    "스키마의 apply_via.request_field 설정을 확인하세요."
                 )
             setattr(request, ref.request_field, value)
 
@@ -147,8 +147,8 @@ class Applier:
             if name == service and types:
                 return get_service(types[0])
         raise ApplyError(
-            f"{service} 를 그래프에서 찾을 수 없다. 드라이버가 이 서비스를 "
-            "제공하는지 ros2 service list 로 확인하라."
+            f"ROS 그래프에서 {service} 서비스를 찾을 수 없습니다. "
+            "ros2 service list로 드라이버가 해당 서비스를 제공하는지 확인하세요."
         )
 
     async def _driver_client(self, service: str, srv_type: Any) -> Any:
@@ -165,6 +165,19 @@ class Applier:
     # restart
     # ------------------------------------------------------------------
 
+    @property
+    def systemctl_scope(self) -> str | None:
+        """재시작하는 유닛의 종류. 접두 명령을 쓰면 무엇을 부를지 알 수 없어 None."""
+        if self._systemctl_user:
+            return "user"
+        return None if os.environ.get("AV_CONFIG_SYSTEMCTL_PREFIX") else "system"
+
+    async def unit_file(self, unit: str) -> str:
+        """유닛 파일의 경로. 파일이 없는 유닛이면 빈 문자열."""
+        return (
+            await self._run_systemctl("show", ["--property=FragmentPath", "--value"], [unit], 5.0)
+        ).strip()
+
     def _systemctl_command(self) -> list[str]:
         if self._systemctl_user:
             return ["systemctl", "--user"]
@@ -177,11 +190,11 @@ class Applier:
             return
         for unit in units:
             try:
-                await self._run_systemctl("is-active", [unit], timeout=5.0)
+                await self._run_systemctl("is-active", [], [unit], timeout=5.0)
             except ApplyError as exc:
                 raise ApplyError(
-                    f"{unit} 이 실행 중이 아닙니다. 기존 센서 터미널을 종료한 뒤 "
-                    "같은 워크스페이스에서 ./run_live_1_sensors.sh --managed 로 시작하세요."
+                    f"{unit}가 실행 중이 아닙니다. 기존 센서 터미널을 종료한 뒤 "
+                    "같은 워크스페이스에서 ./run_live_1_sensors.sh --managed로 실행하세요."
                 ) from exc
 
     async def restart_units(self, units: list[str]) -> None:
@@ -196,33 +209,38 @@ class Applier:
         if not units:
             return
         _log.info("재시작: %s", ", ".join(units))
-        await self._run_systemctl("restart", units, timeout=_RESTART_TIMEOUT)
+        await self._run_systemctl("restart", [], units, timeout=_RESTART_TIMEOUT)
 
-    async def _run_systemctl(self, operation: str, units: list[str], timeout: float) -> None:
+    async def _run_systemctl(
+        self, operation: str, options: list[str], units: list[str], timeout: float
+    ) -> str:
         for unit in units:
             if not _looks_like_unit(unit):
-                raise ApplyError(f"unit 이름이 올바르지 않다: {unit!r}")
+                raise ApplyError(f"올바르지 않은 unit 이름입니다: {unit!r}")
 
-        command = [*self._systemctl_command(), operation, *units]
+        command = [*self._systemctl_command(), operation, *options, *units]
         try:
             proc = await asyncio.create_subprocess_exec(
-                *command, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+                *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
         except OSError as exc:
             raise ApplyError(f"systemctl {operation} 실행 실패: {exc}") from exc
         try:
-            _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
         except TimeoutError as exc:
             if proc.returncode is None:
                 proc.kill()
                 await proc.wait()
-            raise ApplyError(f"systemctl {operation} 이 {timeout}초 안에 끝나지 않았다") from exc
+            raise ApplyError(
+                f"systemctl {operation} 명령이 제한 시간({timeout}초) 내에 완료되지 않았습니다."
+            ) from exc
 
         if proc.returncode != 0:
             raise ApplyError(
                 f"systemctl {operation} 실패 (exit {proc.returncode}): "
                 f"{stderr.decode(errors='replace').strip()}"
             )
+        return stdout.decode(errors="replace")
 
 
 def _looks_like_unit(name: str) -> bool:

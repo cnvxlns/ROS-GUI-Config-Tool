@@ -181,6 +181,39 @@ export interface OnboardingDTO {
   notes: string[]
 }
 
+/** 노드를 띄운 것으로 서버가 확인한 systemd 서비스 */
+export interface UnitCandidateDTO {
+  unit: string
+  scope: 'system' | 'user'
+  exact: boolean
+  pid: number
+  also_restarts: string[]
+  blocked_reason: string | null
+  warning: string | null
+}
+
+export interface RegistrationDTO {
+  node: string
+  registered: boolean
+  subsystem: string
+  param_file: string
+  param_count: number
+  topics: string[]
+  units: UnitCandidateDTO[]
+  driver_param_files: string[]
+  /** null 이면 프로세스를 찾지 못해 모른다 */
+  reads_param_file: boolean | null
+  check_param_link: boolean
+  can_register: boolean
+  blockers: string[]
+}
+
+export interface RegistrationRequest {
+  unit: string
+  confirm_restart: boolean
+  topics: string[]
+}
+
 export interface SafetyStateDTO {
   mode: 'open' | 'enforce'
   apply_allowed: boolean
@@ -276,11 +309,11 @@ export interface HistoryDTO {
 }
 
 export const STATUS_LABEL: Record<ChangeSetStatus, string> = {
-  rejected: '거부됨 — 아무것도 바뀌지 않았다',
-  dry_run: '검증 통과 (적용 안 함)',
+  rejected: '적용 거부 — 변경 사항이 적용되지 않았습니다',
+  dry_run: '검증 통과 (미적용)',
   running: '진행 중',
   succeeded: '적용 완료',
-  rolled_back: '되돌렸다',
+  rolled_back: '롤백 완료 — 이전 상태로 복원되었습니다',
   rollback_failed: '롤백 실패 — 수동 조치 필요',
 }
 
@@ -296,7 +329,7 @@ export const STAGE_LABEL: Record<string, string> = {
   rollback: '롤백',
   rolled_back: '롤백 완료',
   rejected: '거부',
-  dry_run: '검증만',
+  dry_run: '사전 검증',
   done: '완료',
 }
 
@@ -343,14 +376,7 @@ export const TYPE_LABEL: Record<number, string> = {
 export const APPLY_LABEL: Record<ApplyMethod, string> = {
   runtime: '즉시 반영',
   reconfigure: '장치 재설정',
-  restart: 'unit 재시작',
-}
-
-/** 적용 방식별 경고 강도. restart 는 서브시스템이 중단된다 (§8.2). */
-export const APPLY_SEVERITY: Record<ApplyMethod, 'info' | 'warn' | 'danger'> = {
-  runtime: 'info',
-  reconfigure: 'warn',
-  restart: 'danger',
+  restart: '재시작',
 }
 
 export function formatValue(value: ParamValue): string {
@@ -363,4 +389,9 @@ export function formatValue(value: ParamValue): string {
 /** 편집 가능 여부. read_only 와 hidden 등급은 손댈 수 없다 (§4.3). */
 export function isEditable(param: ParamDTO): boolean {
   return !param.read_only && param.tier !== 'read_only' && param.tier !== 'hidden'
+}
+
+/** 경로에서 파일 이름만 남긴다. 표 안에서는 디렉터리까지 읽을 이유가 없다. */
+export function fileName(path: string): string {
+  return path.split('/').pop() ?? path
 }

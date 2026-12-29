@@ -101,8 +101,8 @@ def undeclared_param_dto(name: str, saved: SavedEntry) -> ParamDTO:
         name=name,
         type=ParamType.NOT_SET,
         description=(
-            "노드가 declare_parameter 로 선언하지 않은 값이다. "
-            "YAML 에 있으나 적용되지 않는다 (명세 §5.3)."
+            "노드에서 declare_parameter로 선언하지 않은 파라미터입니다. "
+            "YAML 파일에는 존재하지만 실제로 적용되지 않습니다."
         ),
         saved_value=saved.value,
         saved_source=saved.source,
