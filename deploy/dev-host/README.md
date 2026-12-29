@@ -17,7 +17,7 @@
     ├── av-lidar-top.service ──> docker run av-lidar-top
     │                              └── ros2 launch av_bringup lidar_top.launch.py
     │                                    └── /ouster/os_driver  (LifecycleNode)
-    └── (Config App 은 수동 기동)  docker run av-config
+    └── av-config.service (user) ──> docker run av-config
                                    └── av_config.main  ──systemctl restart──┐
                                          ^                                   │
                                          └── 호스트 D-Bus 소켓 마운트 ───────┘
@@ -85,32 +85,40 @@ journalctl -u av-lidar-top -f
 `Restart=on-failure` 가 5초마다 다시 시도한다. 즉 **센서 전원을 올리면 알아서
 붙는다.** 켜 두고 싶지 않으면 `systemctl stop av-lidar-top`.
 
-## 5. Config App 기동
+### USB 웹캠 (선택)
 
-`AV_CONFIG_SYSTEMCTL_PREFIX` 에 shim 을 끼운다. applier 는 항상
-`<PREFIX> systemctl restart <unit>` 형태로 부르고 PREFIX 는 systemctl **앞에**
-붙으므로, `--user` 를 넣을 자리가 없다. shim 이 그 인수를 다시 쓴다
-(`deploy/dev-host/av-systemctl-user`).
+카메라가 호스트에서 보여도 컨테이너에는 `--device` 로 넘겨야 잡힌다. 드라이버
+(`usb_cam`)와 유닛이 그 일을 한다. sudo 가 필요 없는 사용자 유닛이다.
 
 ```bash
-docker run -d --name av-config \
-  --net=host --ipc=host --pid=host \
-  -u 1000:1000 -e HOME=/tmp \
-  -e ROS_DOMAIN_ID=0 \
-  -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
-  -e AV_CONFIG_ROOT=/opt/av_config \
-  -e AV_CONFIG_HOST=127.0.0.1 \
-  -e AV_CONFIG_PORT=8080 \
-  -e AV_CONFIG_SYSTEMCTL_PREFIX=/root/ros2_ws/deploy/dev-host/av-systemctl-user \
-  -e XDG_RUNTIME_DIR=/run/user/1000 \
-  -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
-  -v ~/ros2_ws:/root/ros2_ws \
-  -v ~/av_config:/opt/av_config \
-  -v /run/user/1000/bus:/run/user/1000/bus \
-  -v /run/user/1000/systemd:/run/user/1000/systemd \
-  ros2-jazzy-ouster:0.13.15 \
-  bash -lc 'source /opt/ros/jazzy/setup.bash && source /opt/ouster_ws/install/setup.bash && source /root/ros2_ws/install/setup.bash && exec /opt/av_venv/bin/python -m av_config.main'
+docker build -t ros2-jazzy-usb-cam docker/usb-cam/
+cp deploy/dev-host/av-usb-cam.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user start av-usb-cam
+journalctl --user -u av-usb-cam -f
 ```
+
+`/usb_cam` 노드가 `/image_raw` 를 발행한다(1280x720). 다른 카메라라면 유닛의
+`CAMERA=` 를 `ls /dev/v4l/by-id/` 에 나오는 `...-video-index0` 경로로 바꾼다.
+
+값을 화면에서 바꾸려면 `/usb_cam` 에서 **등록**을 누른다. 앱이 유닛을 한 번
+재시작하고, 유닛은 등록으로 생긴 `~/av_config/params/usb_cam.yaml` 을 찾아 읽는다.
+
+## 5. Config App 기동
+
+사용자 유닛으로 띄운다. 라이다 드라이버 이미지는 필요 없다.
+
+```bash
+mkdir -p /tmp/empty && cp requirements.txt /tmp/empty/
+docker build -t av-config-app -f docker/config-app/Dockerfile /tmp/empty
+cp deploy/dev-host/av-config.service ~/.config/systemd/user/   # REPO= 를 저장소 위치로
+systemctl --user daemon-reload
+systemctl --user start av-config        # 로그인할 때마다 띄우려면 enable
+journalctl --user -u av-config -f
+```
+
+저장소를 읽기 전용으로 마운트하므로 코드를 고친 뒤에는 `restart` 만 하면 된다.
+드라이버도 사용자 유닛이라 `AV_CONFIG_SYSTEMCTL_USER=1` 로 `systemctl --user` 를 쓴다.
 
 브라우저에서 http://127.0.0.1:8080/ 를 연다.
 
@@ -127,13 +135,8 @@ docker run -d --name av-config \
 
 ### 중지할 때 — PID 1 에 신호를 보내지 마라
 
-`--pid=host` 때문에 **컨테이너 안의 PID 1 은 호스트의 systemd** 다.
-`docker exec av-config kill -TERM 1` 은 호스트 init 에 신호를 보낸다. 대신
-프로세스를 지목한다:
-
-```bash
-kill -TERM "$(pgrep -f av_config.main | head -1)"
-```
+`systemctl --user stop av-config` 를 쓴다. `--pid=host` 때문에 **컨테이너 안의 PID 1 은
+호스트의 systemd** 다. `docker exec av-config kill -TERM 1` 은 호스트 init 에 신호를 보낸다.
 
 ### /dev/shm 와 Fast DDS
 
