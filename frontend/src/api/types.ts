@@ -1,5 +1,5 @@
 /**
- * 백엔드 DTO 미러 (명세 §7.3, av_config/models.py).
+ * 백엔드 DTO 미러 (명세 §7.3, ros_config/models.py).
  *
  * ROS 2 파라미터 타입은 아래 9종으로 닫혀 있다. 그래서 JSON Schema 폼 생성기 대신
  * 타입별 렌더러를 직접 둔다 (§8.3).

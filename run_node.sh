@@ -16,7 +16,7 @@ usage() {
     cat <<'USAGE'
 Usage: ./run_node.sh [--setup-only]
 
-Start the web app as the ROS 2 node /av_config_app and serve it on
+Start the web app as the ROS 2 node /ros_config_app and serve it on
 http://127.0.0.1:8080/. It joins the ROS graph next to the nodes already running;
 it does not start, stop or restart them. No sensor workspace is needed.
 
@@ -26,10 +26,10 @@ Later runs reuse them and need no network.
 
 Settings, from the environment or this project's .env (.env wins):
   ROS_DOMAIN_ID        must equal the sensors' domain (default: 0)
-  AV_CONFIG_ROS_SETUP  setup.bash to source (default: the one in /opt/ros;
+  ROS_CONFIG_ROS_SETUP  setup.bash to source (default: the one in /opt/ros;
                        not used when ROS 2 is already sourced)
-  AV_CONFIG_HOST/PORT  default 127.0.0.1:8080
-  AV_CONFIG_ROOT       settings are kept in its node/ directory (default: ~/av_config)
+  ROS_CONFIG_HOST/PORT  default 127.0.0.1:8080
+  ROS_CONFIG_ROOT       settings are kept in its node/ directory (default: ~/ros_config)
 
 --setup-only prepares everything and exits without starting the node.
 USAGE
@@ -53,15 +53,15 @@ download() {
 
 source_ros() {
     if [[ -z ${ROS_DISTRO:-} || -z ${AMENT_PREFIX_PATH:-} ]]; then
-        local setup=${AV_CONFIG_ROS_SETUP:-} found
+        local setup=${ROS_CONFIG_ROS_SETUP:-} found
         if [[ -z $setup ]]; then
             found=(/opt/ros/*/setup.bash)
-            [[ -f ${found[0]} ]] || fail 'ROS 2 not found in /opt/ros. Source it first or set AV_CONFIG_ROS_SETUP.'
+            [[ -f ${found[0]} ]] || fail 'ROS 2 not found in /opt/ros. Source it first or set ROS_CONFIG_ROS_SETUP.'
             (( ${#found[@]} == 1 )) ||
-                fail "Several ROS 2 versions found: ${found[*]}" 'Source one first or set AV_CONFIG_ROS_SETUP.'
+                fail "Several ROS 2 versions found: ${found[*]}" 'Source one first or set ROS_CONFIG_ROS_SETUP.'
             setup=${found[0]}
         fi
-        [[ -f $setup ]] || fail "No such file: $setup (AV_CONFIG_ROS_SETUP)"
+        [[ -f $setup ]] || fail "No such file: $setup (ROS_CONFIG_ROS_SETUP)"
         source "$setup"
     fi
 }
@@ -92,7 +92,7 @@ node_is_usable() {
 }
 
 prepare_ui() {
-    local static=$project/src/av_config/av_config/static stamp=$cache/ui.stamp wanted
+    local static=$project/src/ros_config/ros_config/static stamp=$cache/ui.stamp wanted
     wanted=$(cd "$project/frontend" &&
         find src index.html package.json package-lock.json vite.config.ts tsconfig*.json -type f -print0 |
         LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
@@ -137,17 +137,17 @@ esac
 (( $# <= 1 )) || { usage >&2; exit 2; }
 
 source "$project/tools/live_workspace.sh"
-av_config_load_env
+ros_config_load_env
 /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
     fail 'Python 3.11 or newer is required (Ubuntu 24.04 with ROS 2 Jazzy).'
 source_ros
 
 python=$project/.venv/bin/python
-export AV_CONFIG_HOST=${AV_CONFIG_HOST:-127.0.0.1}
-export AV_CONFIG_PORT=${AV_CONFIG_PORT:-8080}
+export ROS_CONFIG_HOST=${ROS_CONFIG_HOST:-127.0.0.1}
+export ROS_CONFIG_PORT=${ROS_CONFIG_PORT:-8080}
 if [[ -z $setup_only ]]; then
     # Checked before the slow steps. SO_REUSEADDR matches how the server binds.
-    /usr/bin/python3 - "$AV_CONFIG_HOST" "$AV_CONFIG_PORT" <<'PY' ||
+    /usr/bin/python3 - "$ROS_CONFIG_HOST" "$ROS_CONFIG_PORT" <<'PY' ||
 import socket, sys
 with socket.socket() as sock:
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -156,27 +156,27 @@ with socket.socket() as sock:
     except (OSError, ValueError, OverflowError) as error:
         sys.exit(f"Cannot listen on {sys.argv[1]}:{sys.argv[2]}: {error}")
 PY
-        fail 'Set another AV_CONFIG_PORT, for example: AV_CONFIG_PORT=8081 ./run_node.sh'
+        fail 'Set another ROS_CONFIG_PORT, for example: ROS_CONFIG_PORT=8081 ./run_node.sh'
 fi
 
 prepare_python
 prepare_ui
 
-AV_CONFIG_ROOT=$(realpath -m -- "${AV_CONFIG_ROOT:-$HOME/av_config}/node")
-export AV_CONFIG_ROOT
+ROS_CONFIG_ROOT=$(realpath -m -- "${ROS_CONFIG_ROOT:-$HOME/ros_config}/node")
+export ROS_CONFIG_ROOT
 site_packages=$("$python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 # The venv goes first: a sensor workspace may carry an older Pydantic.
-export PYTHONPATH="$project/src/av_config:$site_packages${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$project/src/ros_config:$site_packages${PYTHONPATH:+:$PYTHONPATH}"
 "$python" -c 'import rclpy, diagnostic_msgs' ||
     fail "ROS 2 ${ROS_DISTRO:-} cannot be used from $python. Delete .venv if it was made with another Python."
-if [[ ! -f $AV_CONFIG_ROOT/services.yaml ]]; then
-    "$python" "$project/tools/init_config_root.py" --empty "$AV_CONFIG_ROOT" > /dev/null
+if [[ ! -f $ROS_CONFIG_ROOT/services.yaml ]]; then
+    "$python" "$project/tools/init_config_root.py" --empty "$ROS_CONFIG_ROOT" > /dev/null
 fi
 
 if [[ -n $setup_only ]]; then
     printf 'Ready. Start the node with ./run_node.sh\n'
     exit 0
 fi
-printf 'ROS node: /av_config_app (ROS 2 %s, ROS_DOMAIN_ID=%s)\nConfig root: %s\nWeb: http://%s:%s/\n' \
-    "$ROS_DISTRO" "${ROS_DOMAIN_ID:-0}" "$AV_CONFIG_ROOT" "$AV_CONFIG_HOST" "$AV_CONFIG_PORT"
-exec "$python" -m av_config.main
+printf 'ROS node: /ros_config_app (ROS 2 %s, ROS_DOMAIN_ID=%s)\nConfig root: %s\nWeb: http://%s:%s/\n' \
+    "$ROS_DISTRO" "${ROS_DOMAIN_ID:-0}" "$ROS_CONFIG_ROOT" "$ROS_CONFIG_HOST" "$ROS_CONFIG_PORT"
+exec "$python" -m ros_config.main

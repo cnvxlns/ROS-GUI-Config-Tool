@@ -63,7 +63,7 @@ export function OnboardingForm({
           <input
             type="text"
             value={choices.launch ?? ''}
-            placeholder="ros2 launch av_bringup lidar_top.launch.py"
+            placeholder="ros2 launch ros_bringup lidar_top.launch.py"
             onChange={(event) =>
               patch({ launch: event.target.value || null })
             }

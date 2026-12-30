@@ -15,10 +15,10 @@ const DRAFT: OnboardingDTO = {
   has_schema: false,
   alive: true,
   subsystem: 'gnss_imu',
-  unit: 'av-gnss-imu.service',
+  unit: 'ros-gnss-imu.service',
   param_file: 'params/gnss_imu.yaml',
   schema_file: 'schemas/gnss_imu_driver.yaml',
-  services_snippet: '  gnss_imu:\n    unit: av-gnss-imu.service\n',
+  services_snippet: '  gnss_imu:\n    unit: ros-gnss-imu.service\n',
   param_file_draft: '/gnss_imu/driver:\n  ros__parameters:\n    baudrate: 460800\n',
   schema_draft: 'driver: gnss_imu_driver   # TODO\nparams:\n  baudrate:\n    layer: driver   # TODO\n',
   steps: [

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """컨테이너 없이 UI 를 띄우는 개발용 백엔드.
 
-실제 FastAPI 앱(av_config.api.build_app)과 실제 오케스트레이터
-(av_config.changesets.ChangeSetRunner)를 그대로 쓰고, rclpy 가 필요한 세 계층만
+실제 FastAPI 앱(ros_config.api.build_app)과 실제 오케스트레이터
+(ros_config.changesets.ChangeSetRunner)를 그대로 쓰고, rclpy 가 필요한 세 계층만
 가짜로 끼운다.
 
   진짜로 동작하는 것: parameter file 머지, 스키마 검증, change set 검증, 계획 수립,
@@ -36,14 +36,14 @@ from ruamel.yaml import YAML
 
 REPO = Path(__file__).resolve().parents[1]
 #: UI 데모는 서브시스템 3개를 보여준다. 실제 config/ 에는 장착된 센서만
-#: 등록되므로 픽스처를 쓴다 (src/av_config/test/fixtures/config/README.md).
-FIXTURE_CONFIG = REPO / "src" / "av_config" / "test" / "fixtures" / "config"
-sys.path.insert(0, str(REPO / "src" / "av_config"))
+#: 등록되므로 픽스처를 쓴다 (src/ros_config/test/fixtures/config/README.md).
+FIXTURE_CONFIG = REPO / "src" / "ros_config" / "test" / "fixtures" / "config"
+sys.path.insert(0, str(REPO / "src" / "ros_config"))
 
-from av_config.api import build_app  # noqa: E402
-from av_config.changesets import ChangeSetRunner  # noqa: E402
-from av_config.gitparams import GitParams, enclosing_worktree  # noqa: E402
-from av_config.models import (  # noqa: E402
+from ros_config.api import build_app  # noqa: E402
+from ros_config.changesets import ChangeSetRunner  # noqa: E402
+from ros_config.gitparams import GitParams, enclosing_worktree  # noqa: E402
+from ros_config.models import (  # noqa: E402
     NodeDTO,
     NodeParamsDTO,
     ParamDTO,
@@ -51,13 +51,13 @@ from av_config.models import (  # noqa: E402
     SafetyRules,
     ValueRange,
 )
-from av_config.paramdto import build_param_dto, undeclared_param_dto  # noqa: E402
-from av_config.nodeproc import NodeProcess  # noqa: E402
-from av_config.registration import Registrar  # noqa: E402
-from av_config.schema import SchemaRegistry  # noqa: E402
-from av_config.services_map import ServicesMap  # noqa: E402
-from av_config.store import ParamStore, values_equal  # noqa: E402
-from av_config.validator import SafetyGate  # noqa: E402
+from ros_config.paramdto import build_param_dto, undeclared_param_dto  # noqa: E402
+from ros_config.nodeproc import NodeProcess  # noqa: E402
+from ros_config.registration import Registrar  # noqa: E402
+from ros_config.schema import SchemaRegistry  # noqa: E402
+from ros_config.services_map import ServicesMap  # noqa: E402
+from ros_config.store import ParamStore, values_equal  # noqa: E402
+from ros_config.validator import SafetyGate  # noqa: E402
 
 _log = logging.getLogger("mock_backend")
 
@@ -230,7 +230,7 @@ class FakeDiscovery:
     async def snapshot(self):
         import time
 
-        from av_config.models import DiscoverySnapshotDTO
+        from ros_config.models import DiscoverySnapshotDTO
 
         registered = set(self._services.all_nodes())
         targets = sorted(registered | set(RUNTIME))
@@ -360,7 +360,7 @@ def strip_configuration(workspace: Path) -> None:
 
 def prepare_workspace(keep: bool) -> Path:
     """config/ 를 임시 디렉터리로 복사하고 params/ 를 git 저장소로 만든다."""
-    tmp = Path(tempfile.mkdtemp(prefix="av_config_mock_"))
+    tmp = Path(tempfile.mkdtemp(prefix="ros_config_mock_"))
     workspace = tmp / "config"
     shutil.copytree(
         FIXTURE_CONFIG,
@@ -458,7 +458,7 @@ def main() -> None:
             gate=gate,
         )
 
-        static_dir = REPO / "src" / "av_config" / "av_config" / "static"
+        static_dir = REPO / "src" / "ros_config" / "ros_config" / "static"
         app = build_app(discovery, safety, gate, runner, git, static_dir, registrar)
 
         import uvicorn

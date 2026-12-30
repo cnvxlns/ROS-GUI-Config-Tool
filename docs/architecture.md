@@ -123,13 +123,13 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    CH["lidar_mode 변경<br/>apply: restart"] --> U["av-lidar-top.service"]
+    CH["lidar_mode 변경<br/>apply: restart"] --> U["ros-lidar-top.service"]
     U --> N1["/ouster/os_driver"]
     U --> N2["같은 unit 의 다른 노드"]
 
     GL["sensor_frame 변경<br/>global.yaml 에 기록"] --> SHARE{"그 파일을 쓰는<br/>다른 unit 이 있나?"}
-    SHARE -->|"그 파라미터를 선언함"| U2["av-camera-front.service"]
-    SHARE -->|"노드가 꺼져 있어 모름"| U3["av-perception.service<br/>보수적으로 포함"]
+    SHARE -->|"그 파라미터를 선언함"| U2["ros-camera-front.service"]
+    SHARE -->|"노드가 꺼져 있어 모름"| U3["ros-perception.service<br/>보수적으로 포함"]
     SHARE -->|"선언하지 않음"| SKIP["제외"]
 
     classDef warn fill:#fef3c7,stroke:#b45309,color:#78350f

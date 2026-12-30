@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   build: {
-    outDir: '../src/av_config/av_config/static',
+    outDir: '../src/ros_config/ros_config/static',
     emptyOutDir: true,
   },
   server: {

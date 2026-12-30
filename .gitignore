@@ -14,7 +14,7 @@ node_modules/
 frontend/dist/
 
 # backend에서 서빙할 프론트엔드 빌드 산출물 (frontend/dist에서 복사됨)
-src/av_config/av_config/static/
+src/ros_config/ros_config/static/
 .pytest_cache/
 .ruff_cache/
 .venv-dev/

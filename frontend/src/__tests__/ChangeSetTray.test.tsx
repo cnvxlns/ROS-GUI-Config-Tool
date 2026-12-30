@@ -15,7 +15,7 @@ const change = (over: Partial<PendingChange> = {}): PendingChange => ({
   before: '1024x10',
   value: '2048x10',
   apply: 'restart',
-  unit: 'av-lidar-top.service',
+  unit: 'ros-lidar-top.service',
   globalRef: null,
   ...over,
 })
@@ -109,14 +109,14 @@ describe('ChangeSetTray', () => {
         makeNode({
           name: '/velodyne/driver',
           subsystem: 'lidar_front',
-          unit: 'av-lidar-front.service',
+          unit: 'ros-lidar-front.service',
           param_files: ['params/lidar_front.yaml', 'params/global.yaml'],
         }),
       ],
     }
     const plan = {
       steps: [],
-      restart_units: ['av-lidar-top.service'],
+      restart_units: ['ros-lidar-top.service'],
       impacted_nodes: ['/ouster/os_driver'],
       global_params: [],
       touches_global_file: true,
@@ -137,14 +137,14 @@ describe('ChangeSetTray', () => {
     expect(
       await screen.findByRole('button', { name: 'unit 최대 2개 재시작 후 적용' }),
     ).toBeTruthy()
-    expect(screen.getByText('av-lidar-front.service')).toBeTruthy()
+    expect(screen.getByText('ros-lidar-front.service')).toBeTruthy()
 
     // 검증하면 백엔드가 계산한 계획으로 바뀐다
     await userEvent.click(screen.getByRole('button', { name: '검증만 실행' }))
     expect(
       await screen.findByRole('button', { name: 'unit 1개 재시작 후 적용' }),
     ).toBeTruthy()
-    expect(screen.queryByText('av-lidar-front.service')).toBeNull()
+    expect(screen.queryByText('ros-lidar-front.service')).toBeNull()
 
     // 그 뒤에 변경을 고치면 검증 결과는 더는 맞지 않는다
     act(() => useChangeSet.getState().setChange(change({ value: '512x10', file: 'params/global.yaml' })))

@@ -53,13 +53,13 @@ RUN set -eux; \
 # apt 의 python3-fastapi 는 Pydantic v1 에 묶이므로 쓰지 않는다(명세 §7.1).
 # --system-site-packages 로 rclpy 를 그대로 쓴다.
 #
-# 배포 환경은 venv 를 /opt/av_config/.venv 에 둔다(deploy/av-config.service).
-# 여기서는 /opt/av_venv 다. 설정 루트를 /opt/av_config 로 마운트하면 그 안의
+# 배포 환경은 venv 를 /opt/ros_config/.venv 에 둔다(deploy/ros-config.service).
+# 여기서는 /opt/ros_venv 다. 설정 루트를 /opt/ros_config 로 마운트하면 그 안의
 # venv 가 덮여서 가려지기 때문이다 — 실제로 한 번 당했다:
-#   bash: /opt/av_config/.venv/bin/python: No such file or directory
+#   bash: /opt/ros_config/.venv/bin/python: No such file or directory
 # 배포 환경은 마운트가 아니라 실제 디렉터리라서 충돌이 없다.
-RUN python3 -m venv --system-site-packages /opt/av_venv \
-    && /opt/av_venv/bin/pip install --no-cache-dir \
+RUN python3 -m venv --system-site-packages /opt/ros_venv \
+    && /opt/ros_venv/bin/pip install --no-cache-dir \
         "fastapi>=0.115" \
         "uvicorn[standard]" \
         "pydantic>=2.9" \
@@ -67,15 +67,15 @@ RUN python3 -m venv --system-site-packages /opt/av_venv \
 
 # 컨테이너는 root 로 돌고 마운트된 설정은 호스트 uid 1000 소유다. git 은 소유자가
 # 다른 저장소를 거부하므로(dubious ownership) GitParams 의 모든 호출이 실패한다.
-# 배포 환경은 avconfig 사용자가 그 디렉터리를 소유해서 해당 문제가 없다.
-RUN git config --system --add safe.directory /opt/av_config/params
+# 배포 환경은 rosconfig 사용자가 그 디렉터리를 소유해서 해당 문제가 없다.
+RUN git config --system --add safe.directory /opt/ros_config/params
 
 # /root 가 700 이면 `docker run -u 1000` 으로는 그 아래 마운트에 들어갈 수 없다.
 # Config App 을 uid 1000 으로 돌려야 하는 이유가 있다 — 호스트의 systemd user
-# bus 는 소유자 uid 만 인증하기 때문이다(deploy/dev-host/av-systemctl-user).
+# bus 는 소유자 uid 만 인증하기 때문이다(deploy/dev-host/ros-systemctl-user).
 # 개발 이미지라 /root 를 열어 둔다.
 RUN chmod 755 /root
 
-# 설정 루트는 tools/init_config_root.py 로 만든 호스트의 ~/av_config 를
-# /opt/av_config 로 마운트한다. 리포의 config/ 는 템플릿이다. 이미지에 넣지 않는다.
+# 설정 루트는 tools/init_config_root.py 로 만든 호스트의 ~/ros_config 를
+# /opt/ros_config 로 마운트한다. 리포의 config/ 는 템플릿이다. 이미지에 넣지 않는다.
 WORKDIR /root/ros2_ws

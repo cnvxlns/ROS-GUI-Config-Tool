@@ -339,12 +339,12 @@ Config App은 ROS 2 노드라면 모두 갖고 있는 표준 파라미터 서비
 Jazzy가 대상으로 하는 Ubuntu 24.04는 시스템 pip 설치를 막는다(PEP 668). 해결 경로는 **venv 하나뿐이다.**
 
 ```bash
-python3 -m venv --system-site-packages /opt/av_config/.venv
-/opt/av_config/.venv/bin/pip install \
+python3 -m venv --system-site-packages /opt/ros_config/.venv
+/opt/ros_config/.venv/bin/pip install \
   "fastapi>=0.115" "uvicorn[standard]" "pydantic>=2.9" ruamel.yaml pygit2
 ```
 
-`--system-site-packages`로 apt 설치된 rclpy를 그대로 쓰고, venv 자체 site-packages가 시스템 패키지를 가리므로 최신 FastAPI와 Pydantic v2가 적용된다. systemd 유닛의 `ExecStart`는 `/opt/av_config/.venv/bin/python`을 직접 가리킨다.
+`--system-site-packages`로 apt 설치된 rclpy를 그대로 쓰고, venv 자체 site-packages가 시스템 패키지를 가리므로 최신 FastAPI와 Pydantic v2가 적용된다. systemd 유닛의 `ExecStart`는 `/opt/ros_config/.venv/bin/python`을 직접 가리킨다.
 
 **apt로 `python3-fastapi`를 설치하고 venv 없이 실행하는 경로는 채택하지 않는다.** Ubuntu 24.04(noble)의 패키지 버전이 아래와 같아 Pydantic v1에 고정되기 때문이다.
 
@@ -544,12 +544,12 @@ SSR·RSC·SEO가 모두 무용하고(LAN 내부, 사용자 1~2명, 실시간 데
 
 - **바인딩**: 차량 내부 네트워크 인터페이스에만 바인딩한다. `127.0.0.1`만 열면 호스트 본체에서만 접속 가능하므로, 노트북 접속이 필요하면 해당 NIC에 연다. 외부(인터넷) 노출은 금지한다.
 - **인증**: 로그인 필수. 세션 토큰은 HttpOnly 쿠키. 방식(로컬 계정, 공용 PIN 등)은 TBD.
-  - M3 까지의 임시 수단으로 역할과 사용자를 `X-AV-Role` / `X-AV-User` 헤더로 받는다. 헤더가 없으면 `engineer` 로 간주하고 경고를 남긴다. **이 상태로는 외부에 노출하면 안 된다.**
+  - M3 까지의 임시 수단으로 역할과 사용자를 `X-ROS-Role` / `X-ROS-User` 헤더로 받는다. 헤더가 없으면 `engineer` 로 간주하고 경고를 남긴다. **이 상태로는 외부에 노출하면 안 된다.**
 - **전송**: 차량 내부망이라도 가능하면 HTTPS(자체 서명 인증서)를 사용한다. TBD.
 - **감사 로그**: 모든 change set에 사용자, 시각, 코멘트, 결과를 기록하고 git commit 메시지에 포함한다. 롤백과 복원도 revert commit으로 남기므로 이력에 구멍이 생기지 않는다(6.2절).
 - **프로세스 권한**: Config App은 전용 사용자 계정으로 실행하고, parameter file 디렉터리와 지정 systemd 유닛 재시작 권한만 준다.
   - **polkit 규칙을 우선한다.** D-Bus로 `StartUnit`/`RestartUnit`을 호출하면서 유닛 이름을 화이트리스트로 제한하는 방식이 가장 좁다.
-  - sudoers를 쓸 경우 유닛 이름을 **와일드카드 없이 정확히** 나열한다. `av-*.service` 같은 패턴은 임의 유닛 재시작 경로가 되어 권한 상승에 쓰일 수 있다.
+  - sudoers를 쓸 경우 유닛 이름을 **와일드카드 없이 정확히** 나열한다. `ros-*.service` 같은 패턴은 임의 유닛 재시작 경로가 되어 권한 상승에 쓰일 수 있다.
 
 ## 11. 배포, 프로세스 관리, 자원 격리
 
@@ -558,7 +558,7 @@ SSR·RSC·SEO가 모두 무용하고(LAN 내부, 사용자 1~2명, 실시간 데
 ### 11.1 디렉터리 구조 (제안)
 
 ```
-/opt/av_config/
+/opt/ros_config/
 ├── .venv/             # 7.1절 Python 의존성 (git 관리 대상 아님)
 ├── params/            # parameter file (git 저장소)
 │   ├── global.yaml    # 시스템 전역 설정 (frame, extrinsic 등)
@@ -578,12 +578,12 @@ git 저장소는 `params/`에 둔다. `.venv/`와 `schemas/`, `rules/`는 배포
 
 ```yaml
 lidar_top:
-  unit: av-lidar-top.service
-  launch: "ros2 launch av_bringup lidar_top.launch.py"
+  unit: ros-lidar-top.service
+  launch: "ros2 launch ros_bringup lidar_top.launch.py"
   param_files: [params/lidar_top.yaml, params/global.yaml]
   nodes: [/ouster/os_driver]
 camera_front:
-  unit: av-camera-front.service
+  unit: ros-camera-front.service
   param_files: [params/camera_front.yaml, params/global.yaml]
   nodes: [/camera_front/camera]
 ```
@@ -598,8 +598,8 @@ camera_front:
 
 ```ini
 [Service]
-User=avconfig
-ExecStart=/opt/av_config/.venv/bin/python -m av_config.main
+User=rosconfig
+ExecStart=/opt/ros_config/.venv/bin/python -m ros_config.main
 Nice=10
 CPUAffinity=0 1        # AI/제어에 할당하지 않은 코어 (TBD)
 CPUQuota=20%
@@ -716,7 +716,7 @@ parameter file 의 **주석**에는 그 정보가 적혀 있다.
 
 ### 13.1 구현 단계
 
-1. **M0 기반 구성**: 서브시스템별 launch, parameter file 디렉터리, `services.yaml`, systemd 유닛을 먼저 만든다. 기존 launch가 없으므로 Config App 전제 구조로 처음부터 설계한다. `params/`에 **`git init`을 수행한다** — 6.1절 저장 단계와 10.3절 감사 로그가 git에 의존하므로 선행 조건이다. `avconfig` 사용자의 `user.name`/`user.email`도 이 단계에서 설정한다.
+1. **M0 기반 구성**: 서브시스템별 launch, parameter file 디렉터리, `services.yaml`, systemd 유닛을 먼저 만든다. 기존 launch가 없으므로 Config App 전제 구조로 처음부터 설계한다. `params/`에 **`git init`을 수행한다** — 6.1절 저장 단계와 10.3절 감사 로그가 git에 의존하므로 선행 조건이다. `rosconfig` 사용자의 `user.name`/`user.email`도 이 단계에서 설정한다.
 2. **M1 조회**: 노드 탐색, 파라미터 자동 수집, 원본 모드 화면, parameter file 읽기, 저장값 머지와 drift 표시.
 3. **M2 적용**: 스키마 1종(Ouster), change set, 검증, atomic write + git commit, unit 단위 `runtime`/`restart` 적용, 계층별 read-back, revert 기반 롤백. 이 단계에서는 `safety.mode: open`으로 테스트한다.
 4. **M3 안전·권한**: 안전 게이트, 차량 상태 토픽 연동, `safety.mode` 기본값을 `enforce`로 전환, 로그인과 역할, 감사 로그.
@@ -768,7 +768,7 @@ parameter file 의 **주석**에는 그 정보가 적혀 있다.
 | §4.4, §5.1, §7.2 | `affects` → `affects_extra`로 격하. 다운스트림은 ROS 그래프에서 계산 | §1.1의 "신규 센서 추가 시 UI 코드를 거의 고치지 않는다" 목표에 맞춰 수동 유지 항목을 줄인다 |
 | §8 | 프론트엔드 확정: Vite + React + TS. 폼 자동 생성 라이브러리 미사용. §8.3 선택 근거 신설 | ROS 2 파라미터는 평면 구조이고 타입이 8종으로 닫혀 있으며 스키마가 런타임에 발견되므로, JSON Schema 폼 생성기의 전제가 성립하지 않는다 |
 | §7.3 | `/api/v1/stream`에 `type` 디스크리미네이터와 재연결 재동기화 규약 추가 | 한 채널이 3종 이벤트와 라이브 상태를 겸한다 |
-| §10.3 | `systemctl` 권한은 polkit 우선, sudoers 사용 시 와일드카드 금지 | `av-*.service` 패턴은 임의 유닛 재시작 경로가 된다 |
+| §10.3 | `systemctl` 권한은 polkit 우선, sudoers 사용 시 와일드카드 금지 | `ros-*.service` 패턴은 임의 유닛 재시작 경로가 된다 |
 | §11.3 | Config App이 자신이 재시작하는 unit에 포함되지 않음을 명시 | 자기 자신을 재시작하면 적용 트랜잭션이 중단되고 결과를 보고할 수 없다 |
 | §11.1 | `.venv/` 추가, git 저장소를 `params/`로 한정 | 배포 산출물과 설정 이력을 분리한다 |
 | §13.1 | M0에 `git init`과 git 사용자 설정 추가 | §6.1 저장 단계와 §10.3 감사 로그가 git에 의존한다 |
@@ -781,6 +781,6 @@ parameter file 의 **주석**에는 그 정보가 적혀 있다.
 | §8.2 | 노드 전체 잠금 사유를 필드마다 반복하지 않도록 규정 | 같은 문장이 수십 번 나오면 읽지 않게 되고 파라미터별 사유가 묻힌다 |
 | §7.3 | SPA 딥링크 폴백 | `StaticFiles` 만으로는 `/history` 를 직접 요청할 때 404 가 나 새로고침·북마크·URL 공유가 깨졌다 |
 | §4.4 | `apply_via`/`readback_via`에 `request_field`, `response_field`, `json_path` 추가 | 서비스 타입은 그래프에서 조회할 수 있지만 어느 필드에 값을 넣고 꺼낼지는 드라이버마다 달라 스키마가 지정해야 한다. 구현 중 발견 |
-| §10.3 | M3 까지의 임시 인증 수단(`X-AV-Role`/`X-AV-User` 헤더) 명시 | M2 를 테스트하려면 역할을 전달할 통로가 필요하다. 임시임을 문서에 남겨 운영 노출을 막는다 |
+| §10.3 | M3 까지의 임시 인증 수단(`X-ROS-Role`/`X-ROS-User` 헤더) 명시 | M2 를 테스트하려면 역할을 전달할 통로가 필요하다. 임시임을 문서에 남겨 운영 노출을 막는다 |
 | §7.3 | 파라미터 조회 경로를 `/api/v1/params/{node}`로 변경 | 노드 이름이 슬래시를 포함하므로 `/nodes/{node}/params`는 라우팅할 수 없다. 구현 중 발견 |
 | §13.2 | 확정 항목을 `[x]`로 분리, 신규 미결 항목 추가 | 초판은 본문에서 확정으로 서술한 항목도 `[ ]`로 두어 상태가 모호했다 |

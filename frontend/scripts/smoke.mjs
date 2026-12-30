@@ -85,7 +85,7 @@ try {
     if (!condition) problems.push(`검증 실패: ${label}`)
   }
   console.log('\n확인:')
-  expect('타이틀이 AV Config', summary.title === 'AV Config')
+  expect('타이틀이 ROS Config', summary.title === 'ROS Config')
   // --new-sensor 를 쓰면 미등록 노드가 하나 더 붙는다
   expect('노드가 3개 이상', summary.rows.length >= 3)
   expect('lidar 노드가 살아 있음', summary.rows.some((c) => c.name?.includes('os_driver') && c.alive))

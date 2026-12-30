@@ -129,7 +129,7 @@ def migrate_profile(root: Path, workspace: Path) -> None:
             ).returncode != 0:
                 subprocess.run([*git, "add", "--", filename], check=True)
                 subprocess.run([
-                    *git, "-c", "user.name=avconfig", "-c", "user.email=avconfig@localhost",
+                    *git, "-c", "user.name=rosconfig", "-c", "user.email=rosconfig@localhost",
                     "commit", "-qm", f"Register {name} baseline", "--only", "--", filename,
                 ], check=True)
             replace_yaml(path, services)
@@ -190,7 +190,7 @@ def prepare(root: Path, workspace: Path, unit: str) -> None:
             *git, "add", "--", Path(PARAMS).name, Path(VELODYNE_PARAMS).name, Path(INS_PARAMS).name,
         ], check=True)
         subprocess.run([
-            *git, "-c", "user.name=avconfig", "-c", "user.email=avconfig@localhost",
+            *git, "-c", "user.name=rosconfig", "-c", "user.email=rosconfig@localhost",
             "commit", "-qm", "initial: terminal 1 sensor configuration",
         ], check=True)
         try:

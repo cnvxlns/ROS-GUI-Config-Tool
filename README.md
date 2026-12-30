@@ -39,12 +39,12 @@ ROS_DOMAIN_ID=45 ./run_node.sh      # 센서가 사용하는 도메인 번호 (0
 
 실행 후 브라우저에서 **http://127.0.0.1:8080/** 으로 접속합니다(로컬 PC에서만 접속 가능). 종료할 때는 `Ctrl+C`를 누릅니다.
 
-웹앱은 `/av_config_app` 노드로 ROS 그래프에 참여합니다. 이미 실행 중인 센서 노드를 시작하거나 재시작하지 않고, 탐색된 노드와 파라미터를 조회합니다.
+웹앱은 `/ros_config_app` 노드로 ROS 그래프에 참여합니다. 이미 실행 중인 센서 노드를 시작하거나 재시작하지 않고, 탐색된 노드와 파라미터를 조회합니다.
 
 - 최초 실행 시에는 인터넷 연결이 필요합니다. `sudo` 권한 없이 Python 가상환경(`.venv`)과 프론트엔드 빌드를 준비하며, `pip`나 Node.js가 없으면 `.cache/`에 자동으로 내려받습니다. 환경만 미리 준비하려면 `./run_node.sh --setup-only`를 실행하세요.
-- 초기 상태에서는 등록된 센서가 없으므로 **모든 노드가 읽기 전용**으로 표시됩니다. 값을 변경하려면 웹 UI의 **노드 등록** 기능을 사용하거나 `~/av_config/node/services.yaml`에 센서를 등록해야 합니다([4장](#4-신규-센서-추가) 참고).
+- 초기 상태에서는 등록된 센서가 없으므로 **모든 노드가 읽기 전용**으로 표시됩니다. 값을 변경하려면 웹 UI의 **노드 등록** 기능을 사용하거나 `~/ros_config/node/services.yaml`에 센서를 등록해야 합니다([4장](#4-신규-센서-추가) 참고).
 - 노드가 하나도 보이지 않으면 `ROS_DOMAIN_ID`와 `RMW_IMPLEMENTATION`이 센서를 실행한 터미널과 일치하는지 확인하세요. 매번 입력하기 번거롭다면 `.env` 파일에 적어 두면 됩니다.
-- 8080 포트가 이미 사용 중이라면 `AV_CONFIG_PORT=8081 ./run_node.sh`로 포트를 변경해 실행합니다.
+- 8080 포트가 이미 사용 중이라면 `ROS_CONFIG_PORT=8081 ./run_node.sh`로 포트를 변경해 실행합니다.
 
 `map_ws`/`vls_ws` 센서의 설정을 웹에서 **변경**할 때는 아래의 `run_config_app.sh`를 사용합니다.
 
@@ -62,14 +62,14 @@ cp .env.example .env
 
 ```bash
 # .env
-AV_CONFIG_MAP_WORKSPACE=/path/to/map_ws     # 사용하는 항목만 작성해도 됩니다
-AV_CONFIG_VLS_WORKSPACE=/path/to/vls_ws
-AV_CONFIG_SENSOR_WORKSPACE=map              # map, vls 또는 워크스페이스 경로
+ROS_CONFIG_MAP_WORKSPACE=/path/to/map_ws     # 사용하는 항목만 작성해도 됩니다
+ROS_CONFIG_VLS_WORKSPACE=/path/to/vls_ws
+ROS_CONFIG_SENSOR_WORKSPACE=map              # map, vls 또는 워크스페이스 경로
 ```
 
 `run_live_1_sensors.sh`, `run_config_app.sh`, `run_node.sh`, `config/live_env.sh` 모두 시작 시 이 파일을 읽으므로 모든 터미널이 동일한 환경을 사용합니다. `.env`에 지정한 값은 셸 환경변수나 명령 앞에 붙인 값보다 우선 적용됩니다.
 
-`AV_CONFIG_SENSOR_WORKSPACE`를 비워 두면 `map_ws`를 우선 사용하며, 해당 경로가 없거나 등록되지 않았으면 `vls_ws`를 사용합니다. 루트에 `run_live_1_sensors.sh`와 `config/live_env.sh`가 모두 있는 디렉터리만 센서 워크스페이스로 인식합니다.
+`ROS_CONFIG_SENSOR_WORKSPACE`를 비워 두면 `map_ws`를 우선 사용하며, 해당 경로가 없거나 등록되지 않았으면 `vls_ws`를 사용합니다. 루트에 `run_live_1_sensors.sh`와 `config/live_env.sh`가 모두 있는 디렉터리만 센서 워크스페이스로 인식합니다.
 
 ```bash
 # 터미널 1 — 기존 센서 실행
@@ -85,9 +85,9 @@ cd ~/cnvxlns/ROS-GUI-Config-Tool
 
 센서는 기본적으로 `ROS_DOMAIN_ID=45`와 `LOCALHOST` 탐색을 사용합니다. 웹앱 실행 스크립트도 선택한 워크스페이스의 `config/live_env.sh`를 읽어 동일한 도메인과 드라이버 서비스 타입을 맞춥니다. 기존에 도메인 0으로 실행해 둔 웹앱이 있다면 먼저 종료하세요. 웹앱은 FastAPI/Pydantic 버전 충돌을 피하기 위해 가상환경의 Python 패키지를 센서 의존성 캐시보다 먼저 불러옵니다.
 
-워크스페이스를 전환하려면 실행 중인 센서와 웹앱을 **먼저 종료한 뒤**, `.env`의 `AV_CONFIG_SENSOR_WORKSPACE`를 `vls`(또는 `map`)로 바꾸고 둘 다 다시 실행합니다. `--managed` 옵션으로 띄운 센서는 `.env`를 수정하기 전에 반드시 `--stop`으로 중지해야 합니다(`--stop`은 현재 선택된 워크스페이스의 서비스만 중지하기 때문입니다).
+워크스페이스를 전환하려면 실행 중인 센서와 웹앱을 **먼저 종료한 뒤**, `.env`의 `ROS_CONFIG_SENSOR_WORKSPACE`를 `vls`(또는 `map`)로 바꾸고 둘 다 다시 실행합니다. `--managed` 옵션으로 띄운 센서는 `.env`를 수정하기 전에 반드시 `--stop`으로 중지해야 합니다(`--stop`은 현재 선택된 워크스페이스의 서비스만 중지하기 때문입니다).
 
-`AV_CONFIG_SENSOR_WORKSPACE`에 워크스페이스의 절대 경로를 직접 적으면 위 두 개의 경로 변수는 생략할 수 있습니다. 기존 인수와 도메인 변경도 그대로 지원합니다. `map_ws`는 `MAP_LIVE_ROS_DOMAIN_ID`, `vls_ws`는 `VLS_LIVE_ROS_DOMAIN_ID`를 사용하며, 이 값도 `.env`에 적어 두면 두 터미널에 동일하게 적용됩니다.
+`ROS_CONFIG_SENSOR_WORKSPACE`에 워크스페이스의 절대 경로를 직접 적으면 위 두 개의 경로 변수는 생략할 수 있습니다. 기존 인수와 도메인 변경도 그대로 지원합니다. `map_ws`는 `MAP_LIVE_ROS_DOMAIN_ID`, `vls_ws`는 `VLS_LIVE_ROS_DOMAIN_ID`를 사용하며, 이 값도 `.env`에 적어 두면 두 터미널에 동일하게 적용됩니다.
 
 ```bash
 ./run_live_1_sensors.sh --dry-run          # 장치를 열지 않고 기존 실행 명령만 확인
@@ -111,7 +111,7 @@ cd frontend && npm install && npm run build && cd ..
 
 웹 UI에서 Ouster, Velodyne 또는 INS 드라이버 설정을 변경하려면, 일반 터미널에서 실행 중인 센서를 `Ctrl+C`로 종료한 뒤 `./run_live_1_sensors.sh --managed`로 실행합니다. 기존 터미널 1 스크립트가 사용자 systemd 서비스로 실행되며, 사용할 워크스페이스는 `.env` 설정을 따릅니다.
 
-웹앱과 센서 서비스는 `~/av_config/live/` 아래에 워크스페이스·도메인별 설정과 Git 이력을 공유합니다. 초기값은 센서 워크스페이스의 `hardware.yaml`과 터미널 1의 기본 인수에서 가져옵니다. 설정을 적용하면 터미널 1 전체가 재시작되므로 Ouster, Velodyne, INS 데이터가 일시 중단될 수 있습니다. 드라이버별 변경 사항은 Ouster(`params/ouster.yaml`), Velodyne(`params/velodyne.yaml`), INS(`params/ins.yaml`)에 각각 기록됩니다. NTRIP 릴레이가 할당하는 가상 시리얼 포트는 웹에서 조회할 수 있습니다.
+웹앱과 센서 서비스는 `~/ros_config/live/` 아래에 워크스페이스·도메인별 설정과 Git 이력을 공유합니다. 초기값은 센서 워크스페이스의 `hardware.yaml`과 터미널 1의 기본 인수에서 가져옵니다. 설정을 적용하면 터미널 1 전체가 재시작되므로 Ouster, Velodyne, INS 데이터가 일시 중단될 수 있습니다. 드라이버별 변경 사항은 Ouster(`params/ouster.yaml`), Velodyne(`params/velodyne.yaml`), INS(`params/ins.yaml`)에 각각 기록됩니다. NTRIP 릴레이가 할당하는 가상 시리얼 포트는 웹에서 조회할 수 있습니다.
 
 서비스를 종료할 때는 `./run_live_1_sensors.sh --stop`을 실행합니다. 센서 로그는 시작 시 출력되는 유닛 이름으로 `journalctl --user -fu <유닛 이름>`을 실행해 확인할 수 있습니다. 만약 일반 터미널에서 센서를 실행한 상태라면, 웹앱은 설정을 저장하기 전에 관리 서비스로 전환하는 방법을 안내합니다.
 
@@ -177,11 +177,11 @@ Python 3.13 이상에서는 `pydantic-core` 휠이 아직 제공되지 않을 �
 
 ### 2.3 확인할 수 있는 기능
 
-`src/av_config/test/fixtures/config/`를 임시 디렉터리로 복사해 동작하므로 **저장소의 원본 설정 파일은 변경되지 않습니다.** 서버를 종료하면 임시 디렉터리도 함께 삭제되며, 유지하고 싶다면 `--keep` 옵션을 추가하세요.
+`src/ros_config/test/fixtures/config/`를 임시 디렉터리로 복사해 동작하므로 **저장소의 원본 설정 파일은 변경되지 않습니다.** 서버를 종료하면 임시 디렉터리도 함께 삭제되며, 유지하고 싶다면 `--keep` 옵션을 추가하세요.
 
 | 화면 | 확인 항목 |
 |---|---|
-| 노드 목록 | 3개 서브시스템 표시. `/perception/lidar_segmentation`은 오프라인 상태 확인용으로 의도적으로 꺼져 있습니다. 데모는 실제 `config/`가 아닌 `src/av_config/test/fixtures/config/`를 사용합니다. |
+| 노드 목록 | 3개 서브시스템 표시. `/perception/lidar_segmentation`은 오프라인 상태 확인용으로 의도적으로 꺼져 있습니다. 데모는 실제 `config/`가 아닌 `src/ros_config/test/fixtures/config/`를 사용합니다. |
 | 파라미터 편집 | `lidar_mode`가 drift 상태로 시작합니다(저장값 `1024x10` vs 런타임 값 `512x10`). |
 | 타입별 입력 | ROS 2 파라미터 9종 전체 지원(bool, int, double, string, 배열 4종, byte 배열). |
 | 변경 검토 | 재시작 대상 unit과 **해당 unit에 속한 모든 노드**가 중단 범위로 표시됩니다. |
@@ -212,7 +212,7 @@ curl -s -X POST $B/changesets -H 'Content-Type: application/json' -d '{
 
 # 실제 적용
 curl -s -X POST $B/changesets -H 'Content-Type: application/json' \
-  -H 'X-AV-User: engineer1' -d '{
+  -H 'X-ROS-User: engineer1' -d '{
   "comment": "해상도 상향 테스트",
   "changes": [{"node":"/ouster/os_driver","param":"lidar_mode","value":"2048x10"}]
 }' | python3 -m json.tool
@@ -231,7 +231,7 @@ curl -s -X POST $B/changesets -H 'Content-Type: application/json' -d '{
 
 # operator 권한으로 engineer 등급 파라미터 수정 시도 -> forbidden_tier
 curl -s -X POST $B/changesets -H 'Content-Type: application/json' \
-  -H 'X-AV-Role: operator' -d '{
+  -H 'X-ROS-Role: operator' -d '{
   "changes": [{"node":"/ouster/os_driver","param":"lidar_mode","value":"512x10"}]
 }' | python3 -m json.tool
 ```
@@ -245,7 +245,7 @@ curl -s -X POST $B/changesets -H 'Content-Type: application/json' \
 ```
 .env.example               # 로컬 환경 설정 예시 (.env로 복사해 사용)
 requirements.txt           # 웹앱 Python 의존성 (run_node.sh가 .venv에 설치)
-run_node.sh                # 별도 워크스페이스 없이 /av_config_app 노드 바로 실행
+run_node.sh                # 별도 워크스페이스 없이 /ros_config_app 노드 바로 실행
 run_config_app.sh          # 기존 실센서 워크스페이스(map_ws/vls_ws) 환경에서 웹앱 실행
 run_live_1_sensors.sh      # 기존 터미널 1 실센서 실행 / 사용자 systemd unit 관리
 config/                    # 설정 템플릿. tools/init_config_root.py로 저장소 밖에 복사해 사용
@@ -258,9 +258,9 @@ config/                    # 설정 템플릿. tools/init_config_root.py로 저�
 ├── overlays/               #   스키마 생성용 입력. ROS에서 얻을 수 없는 메타데이터만 관리
 └── rules/                  #   안전 게이트, 점검 규칙 설정
 deploy/
-├── av-config.service       # Config App unit (자원 제한 포함)
-├── av-lidar-top.service    # lidar_top 드라이버 unit — 실차(Ubuntu 24.04 네이티브) 기준
-└── dev-host/               #   개발 호스트(26.04) 전용 구성 (av-config, av-lidar-top, av-usb-cam 등). 내부 README 참고
+├── ros-config.service      # Config App unit (자원 제한 포함)
+├── ros-lidar-top.service   # lidar_top 드라이버 unit — 실차(Ubuntu 24.04 네이티브) 기준
+└── dev-host/               #   개발 호스트(26.04) 전용 구성 (ros-config, ros-lidar-top, ros-usb-cam 등). 내부 README 참고
 docker/
 ├── Dockerfile              # 개발 호스트용 이미지 (jazzy + ouster_ros 0.13.15 소스 빌드)
 ├── config-app/Dockerfile   # Config App 전용 컨테이너 이미지
@@ -273,22 +273,22 @@ docs/
 frontend/                  # Vite + React + TS — 호스트에서 빌드
 └── scripts/smoke.mjs       #   실제 Chrome 브라우저로 렌더링 검증
 src/
-├── av_config/             # ament_python 백엔드 — 컨테이너/ROS 2 환경에서 빌드
-│   ├── av_config/          #   모듈
+├── ros_config/            # ament_python 백엔드 — 컨테이너/ROS 2 환경에서 빌드
+│   ├── ros_config/         #   모듈
 │   └── test/               #   pytest (대부분 rclpy 없이 실행 가능)
 │       └── fixtures/config/ #     서브시스템 3개짜리 테스트·Mock 설정
-└── av_bringup/            # 서브시스템 launch. 파라미터는 파일로만 전달
+└── ros_bringup/           # 서브시스템 launch. 파라미터는 파일로만 전달
     └── launch/
 tools/
 ├── init_config_root.py     # config/ 템플릿 -> 저장소 밖 설정 루트 생성 (params/ Git 초기화)
-├── live_config.py          # 실센서 프로파일(~/av_config/live/) 준비 및 관리형 실행
+├── live_config.py          # 실센서 프로파일(~/ros_config/live/) 준비 및 관리형 실행
 ├── live_workspace.sh       # .env 기반 센서 워크스페이스 선택 헬퍼
 ├── mock_backend.py         # Docker 없이 UI를 띄우는 개발 서버
 └── import_driver_params.py # 드라이버 파라미터 파일 -> 스키마 초안 생성
 ruff.toml                  # 백엔드 린트 규칙
 ```
 
-프론트엔드 빌드 결과물은 `src/av_config/av_config/static/`에 생성되며 Config App이 직접 서빙합니다. **별도의 웹 서버가 없으므로 프로덕션 프로세스는 하나로 동작합니다.**
+프론트엔드 빌드 결과물은 `src/ros_config/ros_config/static/`에 생성되며 Config App이 직접 서빙합니다. **별도의 웹 서버가 없으므로 프로덕션 프로세스는 하나로 동작합니다.**
 
 ---
 
@@ -315,9 +315,9 @@ ruff.toml                  # 백엔드 린트 규칙
 3. 현재 파라미터 값이 `params/<이름>.yaml`에 저장 및 커밋되고, `services.yaml`에 항목이 추가됩니다.
 4. 등록이 완료되면 드라이버 unit을 한 번 재시작해 방금 생성한 파라미터 파일을 읽는지 확인합니다(이 과정에서 센서 데이터가 일시 중단됩니다). 재시작 후에도 파일을 읽지 않는 경우에만 launch 파일이나 `ros2 run` 명령에 추가할 옵션을 화면에 안내하며, 연결이 확인될 때까지 재시작이 필요한 변경은 적용 전에 차단됩니다.
 
-재시작 대상은 서버가 직접 탐지한 unit만 허용합니다. OS 패키지 기본 서비스(`/usr/lib`), 임시 unit, Config App 자기 자신의 unit은 거부됩니다. 사용자 unit(`systemctl --user`)으로 실행한 드라이버를 등록하려면 `.env`에 `AV_CONFIG_SYSTEMCTL_USER=1`이 설정되어 있어야 합니다. 별도의 등록 취소 화면은 없으므로, 등록을 해제하려면 `services.yaml`에서 해당 항목을 지우고 앱을 재시작하세요.
+재시작 대상은 서버가 직접 탐지한 unit만 허용합니다. OS 패키지 기본 서비스(`/usr/lib`), 임시 unit, Config App 자기 자신의 unit은 거부됩니다. 사용자 unit(`systemctl --user`)으로 실행한 드라이버를 등록하려면 `.env`에 `ROS_CONFIG_SYSTEMCTL_USER=1`이 설정되어 있어야 합니다. 별도의 등록 취소 화면은 없으므로, 등록을 해제하려면 `services.yaml`에서 해당 항목을 지우고 앱을 재시작하세요.
 
-systemd unit이 `docker run ... --ros-args -r __node:=<이름>` 형태로 직접 띄운 노드도 등록할 수 있습니다. 이때 파라미터 파일은 컨테이너 내부에서도 동일한 경로로 마운트되어 있어야 합니다(예: `deploy/dev-host/av-usb-cam.service`).
+systemd unit이 `docker run ... --ros-args -r __node:=<이름>` 형태로 직접 띄운 노드도 등록할 수 있습니다. 이때 파라미터 파일은 컨테이너 내부에서도 동일한 경로로 마운트되어 있어야 합니다(예: `deploy/dev-host/ros-usb-cam.service`).
 
 터미널에서 직접 실행한 노드, 다른 PC의 노드, 그 외 컨테이너 노드, component container에 올라간 노드는 자동 등록을 지원하지 않으므로 아래의 직접 등록 방식을 사용하세요.
 
@@ -383,7 +383,7 @@ python3 tools/import_driver_params.py \
 cd frontend
 npm install          # 최초 1회
 npm run dev          # http://localhost:5173 실행 (/api 요청은 127.0.0.1:8080으로 프록시)
-npm run build        # ../src/av_config/av_config/static/ 경로로 빌드
+npm run build        # ../src/ros_config/ros_config/static/ 경로로 빌드
 npm test             # vitest 실행
 npm run typecheck    # tsc 타입 검사만 실행
 ```
@@ -414,9 +414,9 @@ docker exec -it ros2-jazzy bash
 #     osrf/ros:jazzy-desktop 이미지에는 python3-venv가 없으므로 먼저 설치합니다.
 #     컨테이너 내부는 root 권한이므로 sudo가 필요 없습니다.
 apt-get update && apt-get install -y python3-venv
-mkdir -p /opt/av_config
-python3 -m venv --system-site-packages /opt/av_config/.venv
-/opt/av_config/.venv/bin/pip install \
+mkdir -p /opt/ros_config
+python3 -m venv --system-site-packages /opt/ros_config/.venv
+/opt/ros_config/.venv/bin/pip install \
   "fastapi>=0.115" "uvicorn[standard]" "pydantic>=2.9" ruamel.yaml
 
 # (2) 빌드
@@ -428,13 +428,13 @@ source install/setup.bash
 # (3) 설정 루트 생성. 저장소의 config/는 템플릿이므로 직접 사용하지 않습니다.
 #     복사된 경로의 params/가 Git 저장소가 되어 이력과 롤백을 관리합니다.
 #     최초 1회만 실행하며, 이미 존재하는 경로에는 실행되지 않습니다.
-python3 tools/init_config_root.py /root/av_config
+python3 tools/init_config_root.py /root/ros_config
 
 # (4) 실행
-AV_CONFIG_ROOT=/root/av_config \
-AV_CONFIG_HOST=127.0.0.1 \
-AV_CONFIG_PORT=8080 \
-  /opt/av_config/.venv/bin/python -m av_config.main
+ROS_CONFIG_ROOT=/root/ros_config \
+ROS_CONFIG_HOST=127.0.0.1 \
+ROS_CONFIG_PORT=8080 \
+  /opt/ros_config/.venv/bin/python -m ros_config.main
 ```
 
 `--symlink-install` 옵션을 사용하면 Python 파일을 수정할 때마다 다시 빌드하지 않고 프로세스만 재시작해 변경 사항을 반영할 수 있습니다.
@@ -445,18 +445,18 @@ AV_CONFIG_PORT=8080 \
 
 | 변수 | 기본값 | 설명 |
 |---|---|---|
-| `AV_CONFIG_ROOT` | `/opt/av_config` (스크립트 실행 시 `~/av_config/node` 또는 `~/av_config/live/<프로파일>` 사용) | 설정 루트 경로 (`services.yaml`, `params/`, `schemas/`, `rules/` 위치) |
-| `AV_CONFIG_HOST` | `127.0.0.1` | 바인딩 주소. **외부 노출 금지** (명세 §10.3) |
-| `AV_CONFIG_PORT` | `8080` | 서비스 포트 |
-| `AV_CONFIG_LOG_LEVEL` | `INFO` | `DEBUG`로 설정하면 서비스 호출 내역까지 출력 |
-| `AV_CONFIG_SYSTEMCTL_USER` | (미설정) | `1`로 설정하면 `systemctl --user`로 사용자 unit을 관리 |
-| `AV_CONFIG_SYSTEMCTL_PREFIX` | (없음) | `systemctl` 앞에 붙일 접두 명령 (polkit 사용 시 비워 둠) |
-| `AV_CONFIG_ROS_SETUP` | `/opt/ros/*/setup.bash` | `run_node.sh`에서 source할 ROS 2 `setup.bash` 경로 |
-| `AV_CONFIG_PYTHON` | `.venv/bin/python` | `run_config_app.sh` / `run_live_1_sensors.sh --managed`가 사용할 Python 경로 |
-| `AV_CONFIG_SENSOR_WORKSPACE` | `map` (없으면 `vls`) | 실센서 연동 워크스페이스 (`map`, `vls` 또는 절대 경로) |
-| `AV_CONFIG_MAP_WORKSPACE` / `AV_CONFIG_VLS_WORKSPACE` | (없음) | `map` / `vls` 단축 이름이 가리키는 워크스페이스 경로 |
+| `ROS_CONFIG_ROOT` | `/opt/ros_config` (스크립트 실행 시 `~/ros_config/node` 또는 `~/ros_config/live/<프로파일>` 사용) | 설정 루트 경로 (`services.yaml`, `params/`, `schemas/`, `rules/` 위치) |
+| `ROS_CONFIG_HOST` | `127.0.0.1` | 바인딩 주소. **외부 노출 금지** (명세 §10.3) |
+| `ROS_CONFIG_PORT` | `8080` | 서비스 포트 |
+| `ROS_CONFIG_LOG_LEVEL` | `INFO` | `DEBUG`로 설정하면 서비스 호출 내역까지 출력 |
+| `ROS_CONFIG_SYSTEMCTL_USER` | (미설정) | `1`로 설정하면 `systemctl --user`로 사용자 unit을 관리 |
+| `ROS_CONFIG_SYSTEMCTL_PREFIX` | (없음) | `systemctl` 앞에 붙일 접두 명령 (polkit 사용 시 비워 둠) |
+| `ROS_CONFIG_ROS_SETUP` | `/opt/ros/*/setup.bash` | `run_node.sh`에서 source할 ROS 2 `setup.bash` 경로 |
+| `ROS_CONFIG_PYTHON` | `.venv/bin/python` | `run_config_app.sh` / `run_live_1_sensors.sh --managed`가 사용할 Python 경로 |
+| `ROS_CONFIG_SENSOR_WORKSPACE` | `map` (없으면 `vls`) | 실센서 연동 워크스페이스 (`map`, `vls` 또는 절대 경로) |
+| `ROS_CONFIG_MAP_WORKSPACE` / `ROS_CONFIG_VLS_WORKSPACE` | (없음) | `map` / `vls` 단축 이름이 가리키는 워크스페이스 경로 |
 
-별도 노트북에서 접속해야 한다면 `AV_CONFIG_HOST`를 차량 내부 NIC 주소로 지정하세요. `0.0.0.0` 설정 시 경고가 출력되며, 인터넷 노출은 금지합니다.
+별도 노트북에서 접속해야 한다면 `ROS_CONFIG_HOST`를 차량 내부 NIC 주소로 지정하세요. `0.0.0.0` 설정 시 경고가 출력되며, 인터넷 노출은 금지합니다.
 
 ### 5.4 실센서 연동
 
@@ -480,29 +480,29 @@ uv venv --python 3.12 .venv-dev
 uv pip install --python .venv-dev/bin/python \
   "pydantic>=2.9" ruamel.yaml "fastapi>=0.115" httpx pytest
 
-.venv-dev/bin/python -m pytest src/av_config/test/ -q
+.venv-dev/bin/python -m pytest src/ros_config/test/ -q
 ```
 
 파일별로 개별 실행할 수도 있습니다.
 
 ```bash
 V=.venv-dev/bin/python
-$V -m pytest src/av_config/test/test_store_and_schema.py -q   # 저장값 병합, 스키마 검증, drift
-$V -m pytest src/av_config/test/test_write_and_git.py -q      # atomic write, 주석 보존, git revert
-$V -m pytest src/av_config/test/test_validate_and_plan.py -q  # 검증 규칙, unit 단위 계획
-$V -m pytest src/av_config/test/test_changesets.py -q         # 트랜잭션 및 롤백
-$V -m pytest src/av_config/test/test_api.py -q                # REST 라우팅, SPA 서빙, 상태 코드
-$V -m pytest src/av_config/test/test_onboarding.py -q         # 설정 파일 초안 생성
-$V -m pytest src/av_config/test/test_paramdoc.py -q           # 드라이버 문서 파싱 (실물 픽스처)
-$V -m pytest src/av_config/test/test_registration.py -q       # 미등록 노드 반자동 등록
-$V -m pytest src/av_config/test/test_config_root.py -q        # 설정 루트 초기화
-$V -m pytest src/av_config/test/test_bringup_wiring.py -q     # bringup launch / 스키마 배선 검증
-$V -m pytest src/av_config/test/test_live_config.py -q        # 실센서 프로파일 준비 및 마이그레이션
-$V -m pytest src/av_config/test/test_live_workspace.py -q     # .env 기반 워크스페이스 선택
-$V -m pytest src/av_config/test/test_run_node.py -q           # run_node.sh 사전 검사
+$V -m pytest src/ros_config/test/test_store_and_schema.py -q   # 저장값 병합, 스키마 검증, drift
+$V -m pytest src/ros_config/test/test_write_and_git.py -q      # atomic write, 주석 보존, git revert
+$V -m pytest src/ros_config/test/test_validate_and_plan.py -q  # 검증 규칙, unit 단위 계획
+$V -m pytest src/ros_config/test/test_changesets.py -q         # 트랜잭션 및 롤백
+$V -m pytest src/ros_config/test/test_api.py -q                # REST 라우팅, SPA 서빙, 상태 코드
+$V -m pytest src/ros_config/test/test_onboarding.py -q         # 설정 파일 초안 생성
+$V -m pytest src/ros_config/test/test_paramdoc.py -q           # 드라이버 문서 파싱 (실물 픽스처)
+$V -m pytest src/ros_config/test/test_registration.py -q       # 미등록 노드 반자동 등록
+$V -m pytest src/ros_config/test/test_config_root.py -q        # 설정 루트 초기화
+$V -m pytest src/ros_config/test/test_bringup_wiring.py -q     # bringup launch / 스키마 배선 검증
+$V -m pytest src/ros_config/test/test_live_config.py -q        # 실센서 프로파일 준비 및 마이그레이션
+$V -m pytest src/ros_config/test/test_live_workspace.py -q     # .env 기반 워크스페이스 선택
+$V -m pytest src/ros_config/test/test_run_node.py -q           # run_node.sh 사전 검사
 
 # 특정 테스트만 상세 출력과 함께 실행
-$V -m pytest src/av_config/test/test_changesets.py -k rollback -v
+$V -m pytest src/ros_config/test/test_changesets.py -k rollback -v
 ```
 
 **ROS 2 필요 항목:** `discovery.py`, `applier.py`, `verifier.py`(`test_verifier_diagnostics.py` 포함), `main.py`는 `rclpy`가 필요하므로 ROS 2 환경(네이티브 또는 컨테이너)에서 검증해야 합니다.
@@ -544,7 +544,7 @@ Chrome 실행 경로를 자동으로 찾지 못하면 `CHROME_PATH=/경로/chrom
 ```bash
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
-colcon test --packages-select av_config
+colcon test --packages-select ros_config
 colcon test-result --verbose
 ```
 
@@ -579,7 +579,7 @@ Ubuntu 24.04의 PEP 668 정책 때문입니다. 5.2절처럼 가상환경(`venv`
 호스트 환경에서 백엔드를 직접 실행한 경우입니다. 백엔드는 컨테이너에서 실행해야 하며, UI만 확인하려면 2장의 개발 서버를 사용하세요.
 
 **`ModuleNotFoundError: No module named 'fastapi'` (컨테이너)**
-가상환경이 아닌 시스템 Python으로 실행한 경우입니다. `python -m av_config.main` 대신 `/opt/av_config/.venv/bin/python -m av_config.main`으로 실행하세요.
+가상환경이 아닌 시스템 Python으로 실행한 경우입니다. `python -m ros_config.main` 대신 `/opt/ros_config/.venv/bin/python -m ros_config.main`으로 실행하세요.
 
 **UI가 `정적 파일 디렉터리 없음` 경고와 함께 빈 화면으로 표시됨**
 프론트엔드가 빌드되지 않았습니다. `cd frontend && npm run build`를 실행하세요.
@@ -588,7 +588,7 @@ Ubuntu 24.04의 PEP 668 정책 때문입니다. 5.2절처럼 가상환경(`venv`
 설정 루트의 `params/` 디렉터리가 Git 저장소로 초기화되어 있지 않습니다. 5.2절 (3)단계 명령으로 설정 루트를 생성하세요. 저장소가 없으면 Config App 시작 시 오류 로그가 남습니다.
 
 **`설정 루트(...)가 git 저장소(...) 내부에 있습니다` 오류로 시작하지 않음**
-`AV_CONFIG_ROOT`가 프로젝트 저장소 내부의 `config/`를 가리키고 있습니다. 이 상태로 사용하면 Git이 추적 중인 파일이 수정되어 `git pull` 시 충돌이 발생합니다. 5.2절 (3)단계처럼 저장소 외부에 설정 루트를 만드세요.
+`ROS_CONFIG_ROOT`가 프로젝트 저장소 내부의 `config/`를 가리키고 있습니다. 이 상태로 사용하면 Git이 추적 중인 파일이 수정되어 `git pull` 시 충돌이 발생합니다. 5.2절 (3)단계처럼 저장소 외부에 설정 루트를 만드세요.
 
 **노드 목록이 비어 있음**
 Config App과 드라이버 노드의 `ROS_DOMAIN_ID` 및 RMW 설정이 일치해야 서로 탐색할 수 있습니다. `ros2 node list`로 먼저 확인하세요.
@@ -604,10 +604,10 @@ Config App과 드라이버 노드의 `ROS_DOMAIN_ID` 및 RMW 설정이 일치해
 
 ```bash
 # 1. 패키지 빌드 통과 여부
-colcon build --packages-select av_config
+colcon build --packages-select ros_config
 
 # 2. 앱 기동 및 API 응답 확인
-AV_CONFIG_ROOT=/root/av_config /opt/av_config/.venv/bin/python -m av_config.main &
+ROS_CONFIG_ROOT=/root/ros_config /opt/ros_config/.venv/bin/python -m ros_config.main &
 curl -s http://127.0.0.1:8080/api/v1/nodes
 
 # 3. 임의 노드 대상 파라미터 수집 확인
@@ -645,7 +645,7 @@ ros2 service list | grep ouster
 | 드라이버 문서 파싱 (중괄호형·불릿형 enum, 줄바꿈된 여는 말) | `ouster-ros` 실물 발췌 픽스처 테스트 |
 | Ouster 스키마와 드라이버 소스 간 정합성 | 단위 테스트 (`config/schemas/ouster_ros.yaml`: 전체 restart, device 7개 readback 보유; 픽스처 스키마는 27개) |
 | 온보딩 화면 렌더링, 절차 표시, 초안 3종 | `mock_backend.py --new-sensor` + `npm run smoke` |
-| `colcon build` (`av_config` + `av_bringup`), `main.py` 기동 (`rclpy` + `uvicorn`), 실제 파라미터 수집 및 drift 탐지 | 개발 호스트 컨테이너 실측 ([`deploy/dev-host/README.md`](deploy/dev-host/README.md)) |
+| `colcon build` (`ros_config` + `ros_bringup`), `main.py` 기동 (`rclpy` + `uvicorn`), 실제 파라미터 수집 및 drift 탐지 | 개발 호스트 컨테이너 실측 ([`deploy/dev-host/README.md`](deploy/dev-host/README.md)) |
 | 실센서 Ouster(`jazzy-0.13.15`) `/ouster/get_config` 서비스 호출 및 재시작 후 수렴 동작 | 실센서 환경 실측 |
 
 ### 추가 검증 및 미구현 항목
@@ -659,10 +659,10 @@ ros2 service list | grep ouster
 
 ## 10. 알려진 제약 사항
 
-- **인증 미구현:** 현재 역할과 사용자는 `X-AV-Role`, `X-AV-User` 헤더로 전달받으며, 헤더가 없으면 `engineer`로 간주합니다. M3 단계에서 교체할 예정이며 **그전까지 외부 네트워크에 노출해서는 안 됩니다.**
+- **인증 미구현:** 현재 역할과 사용자는 `X-ROS-Role`, `X-ROS-User` 헤더로 전달받으며, 헤더가 없으면 `engineer`로 간주합니다. M3 단계에서 교체할 예정이며 **그전까지 외부 네트워크에 노출해서는 안 됩니다.**
 - **안전 게이트 차량 상태 미연동:** `config/rules/safety.yaml`의 `mode: open`은 개발 전용 설정입니다. 실차 탑재 전에는 반드시 `enforce`로 전환하고 차량 상태 토픽을 연결해야 합니다. `enforce` 모드에서 차량 상태를 알 수 없으면 모든 잠긴 파라미터의 적용이 거부됩니다(fail-safe).
 - **launch 규칙 위반 미감지:** `services.yaml`이 launch 명령 문자열만 보유하고 있어 정적 검사를 수행하지 못합니다(명세 §12.1-8). launch 파일에 인라인 `parameters=[{...}]`를 사용하면 Config App이 해소할 수 없는 drift가 발생합니다.
 - **점검 규칙 미구현 (명세 9장):** `config/rules/health.yaml`은 현재 설정 구조만 존재합니다.
 - **프로파일 미구현 (명세 §7.3):** M5 범위입니다.
 - **설정 파일형 적용 서비스 미지원:** `ouster-ros`의 `set_config`는 단일 파라미터 값이 아니라 설정 파일 경로를 받아 센서 전체를 재설정합니다. 현재 `apply_via` 모델은 값 하나를 요청 필드에 담는 형태만 지원하므로 해당 파라미터는 `restart`로 분류했습니다(명세 §4.2).
-- **`config/`에 `lidar_top`만 등록됨:** 현재 실물이 연결된 센서가 OS-2-128 하나뿐이기 때문입니다. 장착되지 않은 센서를 미리 등록해 두면 UI에 영구 오프라인 노드로 남고, 전역 설정 변경 시 존재하지 않는 유닛까지 재시작 대상에 포함됩니다. 새 장치가 장착되면 온보딩 화면(§12.2)을 통해 `services.yaml` 조각을 생성할 수 있습니다. 다중 유닛이나 오프라인 노드 검증에는 `src/av_config/test/fixtures/config/`의 서브시스템 3개짜리 설정을 사용하세요.
+- **`config/`에 `lidar_top`만 등록됨:** 현재 실물이 연결된 센서가 OS-2-128 하나뿐이기 때문입니다. 장착되지 않은 센서를 미리 등록해 두면 UI에 영구 오프라인 노드로 남고, 전역 설정 변경 시 존재하지 않는 유닛까지 재시작 대상에 포함됩니다. 새 장치가 장착되면 온보딩 화면(§12.2)을 통해 `services.yaml` 조각을 생성할 수 있습니다. 다중 유닛이나 오프라인 노드 검증에는 `src/ros_config/test/fixtures/config/`의 서브시스템 3개짜리 설정을 사용하세요.

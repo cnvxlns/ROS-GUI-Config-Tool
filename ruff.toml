@@ -33,4 +33,4 @@ ignore = [
 
 [lint.per-file-ignores]
 # 테스트는 픽스처 재할당과 사설 속성 접근이 흔하다
-"src/av_config/test/*" = ["SLF001", "B011"]
+"src/ros_config/test/*" = ["SLF001", "B011"]

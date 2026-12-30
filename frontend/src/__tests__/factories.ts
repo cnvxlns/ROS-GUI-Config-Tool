@@ -33,7 +33,7 @@ export function makeNode(over: Partial<NodeDTO> = {}): NodeDTO {
     registered: true,
     internal: false,
     subsystem: 'lidar_top',
-    unit: 'av-lidar-top.service',
+    unit: 'ros-lidar-top.service',
     param_files: ['params/lidar_top.yaml', 'params/global.yaml'],
     display_mode: 'mapped',
     schema_driver: 'ouster_ros',

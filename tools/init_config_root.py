@@ -5,9 +5,9 @@ config/ 는 템플릿이다. Config App 은 설정 루트의 parameter file 을 
 params/ 에 git 이력을 쌓으므로, 리포 안의 config/ 를 그대로 쓰면 추적 중인 파일이
 바뀌고 중첩 저장소가 생긴다. 그래서 저장소 밖에 복사본을 만들어 쓴다.
 
-    python3 tools/init_config_root.py ~/av_config            # 개발 호스트
+    python3 tools/init_config_root.py ~/ros_config            # 개발 호스트
     python3 tools/init_config_root.py --empty <경로>         # 등록된 센서 없이 (run_node.sh)
-    sudo python3 tools/init_config_root.py /opt/av_config    # 배포
+    sudo python3 tools/init_config_root.py /opt/ros_config    # 배포
 
 이미 내용이 있는 경로는 거부한다. 그 안의 적용 이력을 덮지 않기 위해서다.
 실차 연동(run_config_app.sh)은 tools/live_config.py 가 따로 설정 루트를 만든다.
@@ -23,9 +23,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 TEMPLATE = REPO / "config"
-sys.path.insert(0, str(REPO / "src" / "av_config"))
+sys.path.insert(0, str(REPO / "src" / "ros_config"))
 
-from av_config.gitparams import enclosing_worktree  # noqa: E402
+from ros_config.gitparams import enclosing_worktree  # noqa: E402
 
 #: 설정 루트에 필요한 것만 복사한다. overlays/ 는 스키마 생성 입력이고
 #: live_env.sh 는 실행 스크립트가 읽는 셸 파일이라 설정 루트에 둘 이유가 없다.
@@ -64,7 +64,7 @@ def create_config_root(dest: Path, template: Path = TEMPLATE, *, empty: bool = F
 
     params = dest / "params"
     params.mkdir(exist_ok=True)
-    git = ["git", "-C", str(params), "-c", "user.name=avconfig", "-c", "user.email=avconfig@localhost"]
+    git = ["git", "-C", str(params), "-c", "user.name=rosconfig", "-c", "user.email=rosconfig@localhost"]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "--all"], check=True)
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "initial: 기준 설정"], check=True)
@@ -82,7 +82,7 @@ def main() -> None:
     except (FileExistsError, ValueError) as error:
         raise SystemExit(str(error)) from None
     print(f"설정 루트를 만들었다: {root}")
-    print(f"실행할 때 AV_CONFIG_ROOT={root} 로 지정한다.")
+    print(f"실행할 때 ROS_CONFIG_ROOT={root} 로 지정한다.")
 
 
 if __name__ == "__main__":

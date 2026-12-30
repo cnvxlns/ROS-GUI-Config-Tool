@@ -9,7 +9,7 @@ const change = (over: Partial<PendingChange> = {}): PendingChange => ({
   before: 'a',
   value: 'b',
   apply: 'restart',
-  unit: 'av-lidar-top.service',
+  unit: 'ros-lidar-top.service',
   globalRef: null,
   ...over,
 })

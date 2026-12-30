@@ -9,8 +9,8 @@
 
 subsystems:
   lidar_top:
-    unit: av-lidar-top.service
-    launch: "ros2 launch av_bringup lidar_top.launch.py"
+    unit: ros-lidar-top.service
+    launch: "ros2 launch ros_bringup lidar_top.launch.py"
     param_files: [params/lidar_top.yaml, params/global.yaml]
     nodes: ["/ouster/os_driver"]
     # 점검 규칙이 감시할 주요 토픽 (§9.1)
@@ -22,4 +22,4 @@ subsystems:
 # 장치가 붙으면 UI 의 온보딩 화면이 이 파일에 넣을 조각을 만들어 준다.
 #
 # unit 여러 개나 오프라인 노드가 필요한 테스트는 서브시스템 3개를 가진 픽스처를
-# 쓴다: src/av_config/test/fixtures/config/
+# 쓴다: src/ros_config/test/fixtures/config/

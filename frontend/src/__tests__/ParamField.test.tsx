@@ -193,7 +193,7 @@ describe('ParamField 편집', () => {
       before: '512x10',
       value: '1024x10',
       apply: 'reconfigure',
-      unit: 'av-lidar-top.service',
+      unit: 'ros-lidar-top.service',
     })
     expect(screen.getByText(/수정됨 · 이전 512x10/)).toBeTruthy()
   })

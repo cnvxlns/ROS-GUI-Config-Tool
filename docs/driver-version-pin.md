@@ -80,7 +80,7 @@ return std::make_unique<SensorHttpImp>(hostname, timeout_sec);
 - 서비스가 다 있다: `get_metadata`, `get_config`, `set_config`, `reset`.
   스키마의 `required_services` 게이트가 통과한다.
 - parameter file 최상위 키도 같다 (`ouster/os_driver:`).
-- `av_bringup/launch/lidar_top.launch.py` 를 수정할 필요가 없다.
+- `ros_bringup/launch/lidar_top.launch.py` 를 수정할 필요가 없다.
 
 ## 센서 FW 를 올리게 되면
 

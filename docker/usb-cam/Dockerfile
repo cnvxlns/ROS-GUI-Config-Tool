@@ -5,7 +5,7 @@
 #
 #   docker build -t ros2-jazzy-usb-cam docker/usb-cam/
 #
-# 쓰는 곳: deploy/dev-host/av-usb-cam.service
+# 쓰는 곳: deploy/dev-host/ros-usb-cam.service
 FROM osrf/ros:jazzy-desktop
 
 RUN apt-get update \

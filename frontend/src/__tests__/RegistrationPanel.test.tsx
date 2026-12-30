@@ -22,7 +22,7 @@ const READY: RegistrationDTO = {
   node: '/usb_cam',
   registered: false,
   subsystem: 'usb_cam',
-  param_file: '/root/av_config/node/params/usb_cam.yaml',
+  param_file: '/root/ros_config/node/params/usb_cam.yaml',
   param_count: 20,
   topics: ['/image_raw'],
   units: [UNIT],

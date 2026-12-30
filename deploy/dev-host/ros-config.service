@@ -1,0 +1,43 @@
+# Config App 유닛 — 개발 호스트(Ubuntu 26.04) 전용, 사용자 유닛.
+#
+#   mkdir -p /tmp/empty && cp requirements.txt /tmp/empty/
+#   docker build -t ros-config-app -f docker/config-app/Dockerfile /tmp/empty
+#   cp deploy/dev-host/ros-config.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user start ros-config
+#
+# REPO 는 이 저장소의 위치다. 코드를 마운트하므로 고친 뒤에는 restart 만 하면 된다.
+# 플래그마다 이유가 있다 (README 의 표): --pid=host 는 systemctl 인증과, 노드를 띄운
+# 유닛을 /proc 에서 찾는 데 필요하다.
+
+[Unit]
+Description=ROS Config web app (ros_config, ROS 2 jazzy in docker, user unit)
+After=default.target
+
+[Service]
+Type=simple
+Environment=REPO=%h/cnvxlns/repos/ROS-GUI-Config-Tool
+Environment=CONFIG_ROOT=%h/ros_config
+Environment=NAME=ros-config PORT=8080
+ExecStart=/bin/sh -c 'exec /usr/bin/docker run --rm --name "$NAME" \
+    --net=host --pid=host -u 1000:1000 -e HOME=/tmp \
+    -e ROS_DOMAIN_ID=0 -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
+    -e ROS_CONFIG_ROOT=/opt/ros_config \
+    -e ROS_CONFIG_HOST=127.0.0.1 -e ROS_CONFIG_PORT="$PORT" \
+    -e ROS_CONFIG_SYSTEMCTL_USER=1 \
+    -e XDG_RUNTIME_DIR=/run/user/1000 \
+    -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+    -e PYTHONPATH=/root/ros2_ws/src/ros_config \
+    -e PYTHONDONTWRITEBYTECODE=1 \
+    -v "$REPO":/root/ros2_ws:ro \
+    -v "$CONFIG_ROOT":/opt/ros_config \
+    -v /run/user/1000/bus:/run/user/1000/bus \
+    -v /run/user/1000/systemd:/run/user/1000/systemd \
+    ros-config-app \
+    bash -c "source /opt/ros/jazzy/setup.bash && exec /opt/ros_venv/bin/python -m ros_config.main"'
+ExecStop=-/bin/sh -c '/usr/bin/docker stop -t 10 "$NAME"'
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

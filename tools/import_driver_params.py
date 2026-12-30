@@ -28,11 +28,11 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "src" / "av_config"))
+sys.path.insert(0, str(REPO / "src" / "ros_config"))
 
-from av_config.models import ParamDTO, Tier  # noqa: E402
-from av_config.onboarding import param_file_draft, schema_draft  # noqa: E402
-from av_config.paramdoc import ParamDoc, parse_params_file  # noqa: E402
+from ros_config.models import ParamDTO, Tier  # noqa: E402
+from ros_config.onboarding import param_file_draft, schema_draft  # noqa: E402
+from ros_config.paramdoc import ParamDoc, parse_params_file  # noqa: E402
 from ruamel.yaml import YAML  # noqa: E402
 
 # "ouster/os_driver:" 처럼 파일 맨 위에 적힌 노드 키
