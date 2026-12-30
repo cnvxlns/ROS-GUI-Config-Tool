@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
+from . import selection
 from .models import ServicesFile, Subsystem
 from .store import normalize_node_name
 
@@ -68,7 +69,7 @@ class ServicesMap:
             if sub.unit == unit:
                 out.extend(normalize_node_name(n) for n in sub.nodes)
                 out.extend(normalize_node_name(n) for n in sub.restart_companions)
-        return out
+        return selection.filter_nodes(unit, out)
 
     def all_nodes(self) -> list[str]:
         return sorted(self._by_node)

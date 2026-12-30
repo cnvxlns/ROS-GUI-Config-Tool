@@ -841,3 +841,21 @@ def test_import_runtime(rig: Rig, stale):
         assert result.status == ChangeSetStatus.SUCCEEDED, result.message
         assert saved(rig, "lidar_mode") == "2048x10"
         assert not result.plan.restart_units and not result.plan.steps
+
+
+def test_apply_reuses_output_sample_and_reports_drift(rig: Rig):
+    from unittest.mock import AsyncMock, Mock
+
+    monitor = Mock()
+    monitor.run = AsyncMock(return_value={
+        LIDAR: dict(topic="/ouster/points", count=100, hz=20, status="mismatch")
+    })
+    rig.runner.measurements = monitor
+    rig.verifier.measure_hz = AsyncMock(side_effect=AssertionError("duplicate subscription"))
+    rig.verifier.readback["sensor_hostname"] = "192.168.1.200"
+    result = submit(rig, changes=[
+        ChangeRequest(node=LIDAR, param="sensor_hostname", value="192.168.1.200")])
+    assert result.status is ChangeSetStatus.SUCCEEDED
+    assert "/ouster/points" in result.message
+    assert LIDAR in monitor.run.await_args.args[0]
+    rig.verifier.measure_hz.assert_not_awaited()

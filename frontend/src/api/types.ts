@@ -219,6 +219,7 @@ export interface RegistrationRequest {
 }
 
 export interface SafetyStateDTO {
+  busy_changeset?: string | null
   mode: 'open' | 'enforce'
   apply_allowed: boolean
   reason: string

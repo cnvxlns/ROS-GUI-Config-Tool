@@ -192,12 +192,53 @@ def build_router(
             raise HTTPException(409, str(exc)) from exc
         return {"saved": True}
 
+    @router.get("/measurements")
+    async def measurements():
+        monitor = runner.measurements
+        if not monitor:
+            return {"active": [], "last": {}, "nodes": {}}
+        from .measurements import NODES
+        return {"active": sorted(monitor.active), "last": monitor.last, "nodes": NODES}
+
+    @router.post("/drivers/{driver_id}/measure")
+    async def measure_driver(driver_id: str):
+        try:
+            return await runner.measure(driver_id)
+        except ChangeSetBusy as exc:
+            raise HTTPException(409, "다른 작업이 진행 중입니다.") from exc
+        except ApplyError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @router.get("/drivers")
     async def drivers() -> list[dict[str, Any]]:
         return await runner.drivers()
 
+    @router.post("/drivers/start")
+    @router.post("/drivers/stop")
+    async def control_selected_drivers(
+        request: Request,
+        payload: dict[str, list[str]],
+        x_av_role: str | None = Header(default=None),
+        x_av_user: str | None = Header(default=None),
+    ) -> dict[str, bool]:
+        role, author = _identity(x_av_role, x_av_user)
+        if role not in (Role.ENGINEER, Role.ADMIN):
+            raise HTTPException(403, "드라이버 제어는 engineer 이상 권한이 필요합니다.")
+        if set(payload) != {"ids"} or not payload["ids"]:
+            raise HTTPException(400, "제어할 드라이버를 선택하세요.")
+        try:
+            stop = request.url.path.endswith("/stop")
+            await runner.control_drivers(payload["ids"], author, stop=stop)
+        except ChangeSetBusy as exc:
+            raise HTTPException(409, "다른 작업이 진행 중입니다.") from exc
+        except ApplyError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"stopped" if stop else "started": True}
+
     @router.post("/drivers/{driver_id}/start")
-    async def start_driver(
+    @router.post("/drivers/{driver_id}/stop")
+    async def control_driver(
+        request: Request,
         driver_id: str,
         payload: dict[str, Any],
         x_av_role: str | None = Header(default=None),
@@ -205,16 +246,17 @@ def build_router(
     ) -> dict[str, bool]:
         role, author = _identity(x_av_role, x_av_user)
         if role not in (Role.ENGINEER, Role.ADMIN):
-            raise HTTPException(403, "드라이버 실행은 engineer 이상 권한이 필요합니다.")
+            raise HTTPException(403, "드라이버 제어는 engineer 이상 권한이 필요합니다.")
         if payload:
             raise HTTPException(400, "별도 실행 옵션은 지원하지 않습니다.")
         try:
-            await runner.start_driver(driver_id, author)
+            stop = request.url.path.endswith("/stop")
+            await runner.start_driver(driver_id, author, stop=stop)
         except ChangeSetBusy as exc:
             raise HTTPException(409, "다른 작업이 진행 중입니다.") from exc
         except ApplyError as exc:
             raise HTTPException(409, str(exc)) from exc
-        return {"started": True}
+        return {"stopped" if stop else "started": True}
 
     @router.get("/nodes", response_model=DiscoverySnapshotDTO)
     async def list_nodes() -> DiscoverySnapshotDTO:

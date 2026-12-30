@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from . import selection
 from . import velodyne as vlp
 from .drivers import inventory
 from .errors import ApplyError, ChangeSetBusy, VerifyError
 from .gitparams import GitError, GitParams
+from .measurements import Measurements, NODES
 from .models import (
     ChangeSetRequest,
     ChangeSetResult,
@@ -83,7 +86,9 @@ class ChangeSetRunner:
         verifier: Verifier,
         gate: SafetyGate,
         restart_preflight: Callable[[list[str]], Awaitable[None]] | None = None,
+        measurements: Measurements | None = None,
     ) -> None:
+        self.measurements = measurements
         self._discovery = discovery
         self._services = services
         self._schemas = schemas
@@ -130,6 +135,28 @@ class ChangeSetRunner:
         self.history[changeset_id] = result
         return result
 
+    async def measure(self, driver_id: str):
+        node = NODES.get(driver_id)
+        if not self.measurements or not node or node not in self._discovery.live_nodes():
+            raise ApplyError("실행 중인 지원 드라이버를 선택하세요.")
+        async with self._lock:
+            if self._running is not None:
+                raise ChangeSetBusy(self._running)
+            self._running = f"measure {driver_id}"
+        try:
+            return (await self.measurements.run([node]))[node]
+        finally:
+            async with self._lock:
+                self._running = None
+
+    async def _sample_outputs(self, nodes=(), units=()):
+        if not self.measurements:
+            return {}
+        targets = set(nodes)
+        for unit in units:
+            targets.update(self._services.nodes_in_unit(unit))
+        return await self.measurements.run(targets)
+
     async def configure_velodyne(self, values, expected, author):
         async with self._lock:
             if self._running is not None:
@@ -138,6 +165,7 @@ class ChangeSetRunner:
         try:
             _log.info("%s VLP-16 장치 설정 %s", author, values)
             await vlp.configure(self._store, self._services, values, expected, self._gate)
+            await self._sample_outputs([vlp.NODE])
         finally:
             async with self._lock:
                 self._running = None
@@ -145,26 +173,88 @@ class ChangeSetRunner:
     async def drivers(self) -> list[dict[str, Any]]:
         return await inventory(self._services, self._discovery, self._applier, self._node_ready)
 
-    async def start_driver(self, driver_id: str, author: str) -> None:
+    async def start_driver(self, driver_id: str, author: str, *, stop: bool = False) -> None:
+        await self.control_drivers([driver_id], author, stop=stop)
+
+    async def control_drivers(self, ids: list[str], author: str, *, stop: bool = False) -> None:
+        if not ids or len(set(ids)) != len(ids):
+            raise ApplyError("제어할 드라이버를 중복 없이 선택하세요.")
         async with self._lock:
             if self._running is not None:
                 raise ChangeSetBusy(self._running)
-            self._running = f"start {driver_id}"
+            self._running = f"{'stop' if stop else 'start'} {', '.join(ids)}"
         try:
-            row = next((r for r in await self.drivers() if r["id"] == driver_id), None)
-            if row is None:
-                raise ApplyError("지원하지 않는 드라이버입니다.")
-            if row["reason"]:
-                raise ApplyError(row["reason"])
-            if reason := self._gate.blocks_any():
-                raise ApplyError(reason)
-            unit = row["unit"]
-            logging.getLogger(__name__).info("%s 가 %s 실행을 요청했습니다", author, unit)
-            await self._applier.start_unit(unit)
-            await self._wait_for_nodes([unit])
+            rows = await self.drivers()
+            by_id = {row["id"]: row for row in rows}
+            groups = {}
+            for driver_id in ids:
+                row = by_id.get(driver_id)
+                if row is None:
+                    raise ApplyError("지원하지 않는 드라이버입니다.")
+                if stop and not row["managed"]:
+                    raise ApplyError("현재 프로필에서 실행 중인 서비스가 아닙니다.")
+                if not stop and row["reason"]:
+                    raise ApplyError(f"{row['label']} · {row['reason']}")
+                groups.setdefault(row["unit"], []).append(row)
+
+            # Validate the full selection before controlling independent units.
+            outcomes = await asyncio.gather(*(
+                self._control_unit(group, rows, author, stop) for group in groups.values()
+            ), return_exceptions=True)
+            errors = []
+            for group, outcome in zip(groups.values(), outcomes):
+                if isinstance(outcome, (ApplyError, OSError)):
+                    names = ", ".join(r["label"] for r in group)
+                    errors.append(f"{names} · {outcome}")
+                elif isinstance(outcome, BaseException):
+                    raise outcome
+            if errors:
+                raise ApplyError(" / ".join(errors))
         finally:
             async with self._lock:
                 self._running = None
+
+    async def _control_unit(self, group, rows, author, stop):
+        row = group[0]
+        if reason := self._gate.blocks_any():
+            raise ApplyError(reason)
+        unit = row["unit"]
+        _log.info("%s %s %s", author, self._running, unit)
+        if unit != os.getenv("AV_CONFIG_LIVE_UNIT"):
+            if stop:
+                await self._applier.stop_unit(unit)
+            else:
+                await self._applier.start_unit(unit)
+                await self._wait_for_nodes([unit])
+                await self._sample_outputs(units=[unit])
+            return
+        root = os.environ["AV_CONFIG_LIVE_ROOT"]
+        previous = selection.read(root)
+        enabled = {r["node"] for r in rows if r["unit"] == unit and r["managed"]}
+        was_active = row["state"] == "active"
+        if stop:
+            enabled.difference_update(r["node"] for r in group)
+        else:
+            enabled.update(r["node"] for r in group)
+        if not enabled:
+            await self._applier.stop_unit(unit)
+            selection.write(root, None)
+            return
+        selection.write(root, enabled)
+        try:
+            if was_active:
+                await self._applier.restart_units([unit])
+            else:
+                await self._applier.start_unit(unit)
+            await self._wait_for_nodes([unit])
+            await self._sample_outputs(units=[unit])
+        except ApplyError:
+            selection.write(root, previous)
+            if was_active:
+                await self._applier.restart_units([unit])
+            else:
+                await self._applier.stop_unit(unit)
+            raise
 
     async def restart_unit(self, unit: str) -> None:
         """값은 바꾸지 않고 유닛만 재시작한다. 등록한 파일을 드라이버가 읽게 할 때 쓴다.
@@ -182,6 +272,7 @@ class ChangeSetRunner:
             await self._applier.check_restart_units([unit])
             await self._applier.restart_units([unit])
             await self._wait_for_nodes([unit])
+            await self._sample_outputs(units=[unit])
         finally:
             async with self._lock:
                 if self._running == token:
@@ -392,7 +483,7 @@ class ChangeSetRunner:
                 await sensor.write(hardware)
             await self._execute(plan, requested, params_by_node, emit)
             await emit("verify")
-            results = await self._verify(
+            results, checks = await self._verify(
                 request, plan, params_by_node, readback_refs, emit
             )
             result.results = results
@@ -415,6 +506,9 @@ class ChangeSetRunner:
         if not failures:
             result.status = ChangeSetStatus.SUCCEEDED
             result.message = "설정 적용 및 반영 확인이 완료되었습니다."
+            attention = [r["topic"] for r in checks.values() if r["status"] != "ok"]
+            if attention:
+                result.message += " 토픽 실측 결과를 확인하세요 (" + ", ".join(attention) + ")."
             await emit("done")
             return result
 
@@ -700,7 +794,7 @@ class ChangeSetRunner:
         params_by_node: dict[str, dict[str, ParamDTO]],
         readback_refs: dict[tuple[str, str], ServiceRef | None],
         emit: Callable[..., Awaitable[None]],
-    ) -> list[ParamResult]:
+    ) -> tuple[list[ParamResult], dict[str, dict]]:
         """계층별 read-back 과 데이터 흐름으로 반영을 확인한다 (§6.1-6)."""
         results: list[ParamResult] = []
 
@@ -742,15 +836,27 @@ class ChangeSetRunner:
 
         # 데이터 흐름 확인. 값이 맞아도 데이터가 끊기면 반영 실패로 본다.
         await emit("verify_dataflow")
+        checks = await self._sample_outputs(
+            [normalize_node_name(c.node) for c in request.changes], plan.restart_units)
+        samples = {r["topic"]: r for r in checks.values() if r["hz"] is not None}
         for unit in plan.restart_units:
             for subsystem in self._services.subsystems.values():
                 if subsystem.unit != unit:
                     continue
                 for topic in subsystem.topics:
+                    owner = selection.TOPICS.get(topic.name)
+                    if owner and not selection.filter_nodes(unit, [owner]):
+                        continue
+                    first = samples.get(topic.name)
                     entry = None
                     while True:
                         try:
-                            sample = await self._verifier.measure_hz(topic.name)
+                            if first is not None:
+                                count, hz = first["count"], first["hz"]
+                                first = None
+                            else:
+                                sample = await self._verifier.measure_hz(topic.name)
+                                count, hz = sample.count, sample.hz
                         except VerifyError as exc:
                             entry = ParamResult(
                                 node=unit,
@@ -759,18 +865,18 @@ class ChangeSetRunner:
                                 reason=f"토픽 확인 실패: {exc}",
                             )
                         else:
-                            ok = sample.count > 0
+                            ok = count > 0
                             if ok and topic.expect_hz:
-                                ok = sample.hz >= topic.expect_hz * 0.5
+                                ok = hz >= topic.expect_hz * 0.5
                             entry = ParamResult(
                                 node=unit,
                                 param=topic.name,
                                 requested=topic.expect_hz,
-                                actual=round(sample.hz, 2),
+                                actual=round(hz, 2),
                                 success=ok,
                                 reason=None
                                 if ok
-                                else f"측정 주기({sample.hz:.2f} Hz)가 기대치에 미달합니다.",
+                                else f"측정 주기({hz:.2f} Hz)가 기대치에 미달합니다.",
                                 readback_source="topic",
                             )
                         if entry.success:
@@ -779,7 +885,7 @@ class ChangeSetRunner:
                             break
                         await asyncio.sleep(1.0)  # 발행이 아직 시작되지 않았을 수 있다
                     results.append(entry)
-        return results
+        return results, checks
 
 
 def _commit_message(request: ChangeSetRequest, author: str, changeset_id: str) -> str:

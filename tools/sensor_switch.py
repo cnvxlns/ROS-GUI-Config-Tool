@@ -1,4 +1,4 @@
-"""Transfer managed sensor services before the new web process accepts writes."""
+"""Stop managed sensor services before the new web process accepts writes."""
 import hashlib
 import json
 import os
@@ -37,49 +37,33 @@ def running():
     return {line.split()[0] for line in output.splitlines() if line.strip()}
 
 
-def wait_nodes(units, expected, present):
+def wait_stopped(expected):
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         graph = subprocess.run(["ros2", "node", "list", "--no-daemon", "--spin-time", "2"],
                                check=True, capture_output=True, text=True, timeout=8)
         nodes = set(graph.stdout.splitlines())
-        if not present:
-            if not nodes.intersection(expected):
-                return
-        elif units <= running() and expected <= nodes:
+        if not nodes.intersection(expected):
             return
-    raise RuntimeError(f"Sensor graph did not settle: {expected}, present={present}")
+    raise RuntimeError(f"Sensor nodes still visible: {expected & nodes}")
 
 
 def transfer(source, target, journal):
-    active = running()
-    old = active.intersection(source)
+    # Both profiles can have active units when recovering from a read-only tab.
+    managed = {**source, **target}
+    old = sorted(running().intersection(managed))
     if not old:
         return
-    new = set(target) - active
-    previous = set().union(*(source[u] for u in old))
-    expected = set().union(*target.values())
-    if not expected:
-        raise ValueError("No target sensor services")
-    for unit in old | new:
-        if ctl("show", unit, "-p", "LoadState", "--value") != "loaded":
-            raise ValueError(f"Missing service: {unit}")
-    journal.write_text(json.dumps([sorted(old), sorted(new)]))
-    ctl("stop", *sorted(old))
-    wait_nodes(old, previous, False)
-    # Reload installed replacements after transient units have been released.
-    ctl("daemon-reload")
-    if new:
-        ctl("start", *sorted(new))
-    wait_nodes(set(target), expected, True)
+    journal.write_text(json.dumps(old))
+    ctl("stop", *old)
+    wait_stopped(set().union(*(managed[u] for u in old)))
+    if running().intersection(managed):
+        raise RuntimeError("Sensor services are still running")
 
 
 def restore(journal):
     if journal.exists():
-        old, new = json.loads(journal.read_text())
-        if new:
-            ctl("stop", *new)
-        ctl("start", *old)
+        ctl("start", *json.loads(journal.read_text()))
         journal.unlink()
 
 
@@ -90,20 +74,18 @@ def main():
     root = Path(env["AV_CONFIG_LIVE_ROOT"])
     domain = env["ROS_DOMAIN_ID"]
     workspace = Path(env["AV_CONFIG_SENSOR_WORKSPACE"])
+    unit = env["AV_CONFIG_LIVE_UNIT"]
+    if ctl("show", unit, "-p", "LoadState", "--value") == "not-found":
+        install_unit(root, workspace, unit)
+    services = {}
     for key in ("MAP", "VLS"):
         other = Path(env[f"AV_CONFIG_{key}_WORKSPACE"]).resolve()
         if other == workspace:
             continue
         source = root.parent / f"{other.name}-{digest(other)}-{domain}"
-        if not (source / "services.yaml").is_file():
-            continue
-        services = groups(source, domain)
-        if not running().intersection(services):
-            continue
-        unit = env["AV_CONFIG_LIVE_UNIT"]
-        if ctl("show", unit, "-p", "LoadState", "--value") == "not-found":
-            install_unit(root, workspace, unit)
-        transfer(services, groups(root, domain), Path(env["AV_CONFIG_HANDOVER"]))
+        if (source / "services.yaml").is_file():
+            services.update(groups(source, domain))
+    transfer(services, groups(root, domain), Path(env["AV_CONFIG_HANDOVER"]))
 
 
 if __name__ == "__main__":

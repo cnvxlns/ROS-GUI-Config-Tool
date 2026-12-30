@@ -28,6 +28,7 @@ from .applier import Applier
 from .changesets import ChangeSetRunner
 from .discovery import Discovery
 from .gitparams import GitParams, enclosing_worktree
+from .measurements import Measurements
 from .models import SafetyRules
 from .registration import Registrar
 from .schema import SchemaRegistry
@@ -134,6 +135,7 @@ def main(argv: list[str] | None = None) -> None:
         await applier.check_restart_units(units)
         await registrar.check_linked(units)
 
+    verifier = Verifier(node)
     runner = ChangeSetRunner(
         discovery=discovery,
         services=services,
@@ -141,7 +143,8 @@ def main(argv: list[str] | None = None) -> None:
         store=store,
         git=git,
         applier=applier,
-        verifier=Verifier(node),
+        verifier=verifier,
+        measurements=Measurements(node, discovery, store, verifier),
         gate=gate,
         restart_preflight=restart_preflight,
     )

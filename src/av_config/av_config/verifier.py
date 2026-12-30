@@ -126,7 +126,7 @@ class Verifier:
                     f"device 계층 파라미터({param.name})에 readback_via가 정의되지 않아 "
                     "장치 반영 여부를 확인할 수 없습니다."
                 )
-            return await self._read_from_device(readback_via)
+            return await self.device_readback(readback_via)
         return await self._read_from_node(node_name, param.name)
 
     async def _read_from_node(self, node_name: str, param: str) -> ReadBack:
@@ -145,7 +145,7 @@ class Verifier:
             source=f"{fq}/get_parameters",
         )
 
-    async def _read_from_device(self, ref: ServiceRef) -> ReadBack:
+    async def device_readback(self, ref: ServiceRef) -> ReadBack:
         """장치 진실 경로에서 읽는다. 센서가 값을 거부·보정했으면 여기서 드러난다."""
         from rosidl_runtime_py.utilities import get_service
 

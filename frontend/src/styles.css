@@ -427,7 +427,7 @@ input[type='range'] { width: 100%; margin: 0; accent-color: var(--ink); }
   font-size: 13px; margin: 6px 0; color: var(--ink-muted);
 }
 .table--drivers { min-width: 740px; }
-.table--drivers td:first-child { max-width: 330px; }
+.table--drivers td:nth-child(2) { max-width: 330px; }
 .table--drivers td:last-child { max-width: 320px; white-space: normal; }
 .drift-actions { display: grid; justify-items: start; gap: 6px; margin-top: 8px; }
 .drift-actions button { white-space: normal; text-align: left; }
@@ -435,3 +435,17 @@ input[type='range'] { width: 100%; margin: 0; accent-color: var(--ink); }
 .vlp-controls select, .vlp-controls input { margin-left:6px; padding:5px; }
 .workspace-option { display: block; width: 100%; text-align: left; margin: 8px 0; white-space: normal; height: auto; }
 .workspace-option code { font-weight: 400; }
+
+.output-check { display: grid; gap: 5px; white-space: normal; font-size: 13px; }
+.output-check__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.output-check small { color: var(--ink-muted); font-size: 12px; }
+.output-check summary { cursor: pointer; overflow-wrap: anywhere; }
+.output-check .check-mismatch, .output-check .check-warning, .output-check .check-unknown { color: var(--warn); }
+.output-check .check-error, .output-check .check-empty { color: var(--danger); }
+.table--drivers .output-check { min-width: 220px; }
+
+.driver-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 16px 0; }
+.driver-actions label { display: inline-flex; align-items: center; gap: 8px; }
+.driver-actions input, .table--drivers input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--brand); }
+
+.driver-actions__group { display: flex; align-items: center; gap: 12px; }

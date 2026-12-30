@@ -1,3 +1,4 @@
+import { OutputMeasurement } from './OutputMeasurement'
 import { Velodyne } from "./Velodyne"
 /** 파라미터 편집 화면 (명세 §8.1, §8.2). */
 
@@ -102,6 +103,7 @@ export function ParamEditor({ node }: { node: string }) {
   return (
     <>
       <NodeHeader node={data.node} params={visible} lockReason={lockReason} />
+      <OutputMeasurement node={data.node.name} alive={data.node.alive} />
       {data.velodyne && <Velodyne device={data.velodyne} locked={!!lockReason || !safety?.apply_allowed} />}
 
       {!data.node.internal && <RegistrationPanel node={data.node} />}

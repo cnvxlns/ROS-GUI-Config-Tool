@@ -254,6 +254,7 @@ export type Driver = {
   ready: boolean
   state: string
   reason: string
+  managed: boolean
   group: string[]
 }
 
@@ -262,7 +263,7 @@ export function useWorkspace() {
     queryKey: ['workspace'],
     queryFn: async () => {
       const info = await getJson<{ name: string; path: string; domain: string; root: string; instance: number; switch_failed: boolean; choices: Record<string,string>; lock: string | null }>('/workspace')
-      if (activeProfile && activeProfile !== info.root) window.location.replace('/')
+      if (activeProfile && activeProfile !== info.root) window.location.replace('/drivers')
       activeProfile ||= info.root
       return info
     },
@@ -278,12 +279,56 @@ export function useDrivers() {
   })
 }
 
-export function useStartDriver() {
+export function useDriverControl() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => postJson<{ started: boolean }>(`/drivers/${encodeURIComponent(id)}/start`, {}),
-    onSettled: () => Promise.all(['drivers', 'nodes'].map(key =>
+    mutationFn: ({ ids, stop }: { ids: string[]; stop: boolean }) => {
+      if (!ids[0]) throw new Error('드라이버를 선택하세요.')
+      return postJson(stop ? '/drivers/stop' : '/drivers/start', { ids })
+    },
+    onSettled: () => Promise.all(['drivers', 'nodes', 'measurements', 'safety'].map(key =>
       client.invalidateQueries({ queryKey: [key] })
     )),
+  })
+}
+
+export interface OutputCheck {
+  at: string
+  topic: string
+  status: 'ok' | 'warning' | 'mismatch' | 'empty' | 'unknown' | 'error'
+  duration: number
+  count: number
+  hz: number | null
+  expected: number | null
+  dimensions: number[] | null
+  saved: string | number | null
+  runtime: string | number | null
+  device: string | number | null
+  motor: number | null
+  key: string
+  note: string
+  differences: string[]
+}
+
+interface Measurements {
+  active: string[]
+  last: Record<string, OutputCheck>
+  nodes: Record<string, string>
+}
+
+export function useMeasurements() {
+  return useQuery({
+    queryKey: ['measurements'],
+    queryFn: () => getJson<Measurements>('/measurements'),
+    refetchInterval: 2000,
+    staleTime: 1000,
+  })
+}
+
+export function useMeasure() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => postJson<OutputCheck>(`/drivers/${encodeURIComponent(id)}/measure`, {}),
+    onSettled: () => client.invalidateQueries({ queryKey: ['measurements'] }),
   })
 }

@@ -154,7 +154,7 @@ def prepare(root: Path, workspace: Path, unit: str) -> None:
             "nodes": [OUSTER],
             "restart_companions": [
                 "/velodyne_transform_node",
-                "/ins_ntrip_relay", "/robot_state_publisher",
+                "/robot_state_publisher",
             ],
             "topics": [
                 {"name": "/os1_cloud_node/points", "expect_hz": 10.0},
@@ -211,6 +211,12 @@ def render_hardware(root: Path, workspace: Path) -> dict:
     return hardware
 
 
+def selection_args(root):
+    sys.path.insert(0, str(PROJECT / "src/av_config"))
+    from av_config.selection import arguments
+    return arguments(root)
+
+
 def launch(root: Path, workspace: Path) -> None:
     hardware = render_hardware(root, workspace)
     path = root / "hardware.yaml"
@@ -223,6 +229,7 @@ def launch(root: Path, workspace: Path) -> None:
     ins_path = root / INS_PARAMS
     if ins_path.is_file():
         argv.append(f"ins_config:={ins_path}")
+    argv.extend(selection_args(root))
     os.execv("/bin/bash", argv)
 
 

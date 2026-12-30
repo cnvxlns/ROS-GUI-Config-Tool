@@ -181,6 +181,9 @@ class Applier:
     async def start_unit(self, unit: str) -> None:
         await self._run_systemctl("start", [], [unit], timeout=_RESTART_TIMEOUT)
 
+    async def stop_unit(self, unit: str) -> None:
+        await self._run_systemctl("stop", [], [unit], timeout=_RESTART_TIMEOUT)
+
     async def unit_file(self, unit: str) -> str:
         """유닛 파일의 경로. 파일이 없는 유닛이면 빈 문자열."""
         return (

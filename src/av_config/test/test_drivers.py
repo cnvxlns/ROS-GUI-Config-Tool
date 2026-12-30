@@ -65,3 +65,95 @@ def test_blocked_start(runner, case):
         asyncio.run(runner.start_driver("other.service" if case == "unknown" else "usb_cam", "test"))
     runner._applier.start_unit.assert_not_awaited()
     assert runner.busy is None
+
+
+def test_stop_owned_driver(runner):
+    runner._applier.stop_unit = AsyncMock()
+    state = runner._applier.unit_state.return_value
+    state["ActiveState"] = "active"
+    asyncio.run(runner.start_driver("usb_cam", "test", stop=True))
+    runner._applier.stop_unit.assert_awaited_once_with("av-usb-cam.service")
+    state["WorkingDirectory"] = "/other"
+    with pytest.raises(ApplyError):
+        asyncio.run(runner.start_driver("usb_cam", "test", stop=True))
+    assert runner._applier.stop_unit.await_count == 1
+
+
+def test_select_shared_drivers(runner, monkeypatch):
+    from av_config import drivers, selection
+
+    unit = "av-live-sensors-test.service"
+    monkeypatch.setenv("AV_CONFIG_LIVE_UNIT", unit)
+    monkeypatch.setattr(drivers, "executable", lambda *_: "/driver")
+    root = workspace()["root"]
+    drivers.Path(root).mkdir()
+    runner._services.unit_of.side_effect = lambda n: unit if n in selection.SWITCHES else None
+    runner._applier.restart_units = AsyncMock()
+    runner._applier.stop_unit = AsyncMock()
+    asyncio.run(runner.start_driver("ouster_ros", "test"))
+    assert selection.read(root) == {"/ouster/os_driver"}
+    runner._applier.unit_state.return_value["ActiveState"] = "active"
+    asyncio.run(runner.start_driver("velodyne_driver", "test"))
+    assert selection.read(root) == {"/ouster/os_driver", "/velodyne_driver_node"}
+    asyncio.run(runner.start_driver("ouster_ros", "test", stop=True))
+    assert selection.arguments(root) == ["ouster:=false", "ins:=false", "velodyne:=true"]
+    assert runner._applier.restart_units.await_count == 2
+    asyncio.run(runner.start_driver("velodyne_driver", "test", stop=True))
+    runner._applier.stop_unit.assert_awaited_once_with(unit)
+
+
+def test_batch_groups_units_and_keeps_active_driver(runner, monkeypatch):
+    from av_config import drivers, selection
+
+    unit = "av-live-sensors-test.service"
+    monkeypatch.setenv("AV_CONFIG_LIVE_UNIT", unit)
+    monkeypatch.setattr(drivers, "executable", lambda *_: "/driver")
+    root = workspace()["root"]
+    drivers.Path(root).mkdir()
+    selection.write(root, {"/ouster/os_driver"})
+    runner._services.unit_of.side_effect = lambda n: unit if n in selection.SWITCHES else "av-usb-cam.service"
+    runner._applier.unit_state.side_effect = lambda u: {
+        "LoadState": "loaded", "WorkingDirectory": root,
+        "ActiveState": "active" if u == unit else "inactive",
+    }
+    runner._applier.restart_units = AsyncMock()
+    asyncio.run(runner.control_drivers(["advanced_navigation_driver", "velodyne_driver", "usb_cam"], "test"))
+    assert selection.read(root) == set(selection.SWITCHES)
+    runner._applier.restart_units.assert_awaited_once_with([unit])
+    runner._applier.start_unit.assert_awaited_once_with("av-usb-cam.service")
+    assert runner.busy is None
+
+
+@pytest.mark.parametrize("ids", [[], ["usb_cam", "usb_cam"], ["usb_cam", "bad"], ["usb_cam", "ouster_ros"]])
+def test_invalid_batch_has_no_side_effects(runner, ids):
+    with pytest.raises(ApplyError):
+        asyncio.run(runner.control_drivers(ids, "test"))
+    runner._applier.start_unit.assert_not_awaited()
+
+
+@pytest.mark.parametrize("stop_all", [True, False])
+def test_batch_stop_shared(runner, monkeypatch, stop_all):
+    from av_config import drivers, selection
+
+    unit = "av-live-sensors-test.service"
+    monkeypatch.setenv("AV_CONFIG_LIVE_UNIT", unit)
+    root = workspace()["root"]
+    drivers.Path(root).mkdir()
+    selection.write(root, set(selection.SWITCHES))
+    runner._services.unit_of.side_effect = lambda n: unit if n in selection.SWITCHES else "av-usb-cam.service"
+    runner._applier.unit_state.return_value["ActiveState"] = "active"
+    runner._applier.restart_units = AsyncMock()
+    runner._applier.stop_unit = AsyncMock()
+    ids = ["advanced_navigation_driver", "velodyne_driver", "usb_cam"]
+    if stop_all:
+        ids.append("ouster_ros")
+    asyncio.run(runner.control_drivers(ids, "test", stop=True))
+    runner._applier.stop_unit.assert_any_await("av-usb-cam.service")
+    if stop_all:
+        runner._applier.stop_unit.assert_any_await(unit)
+        runner._applier.restart_units.assert_not_awaited()
+        assert selection.read(root) is None
+    else:
+        runner._applier.stop_unit.assert_awaited_once()
+        runner._applier.restart_units.assert_awaited_once_with([unit])
+        assert selection.read(root) == {"/ouster/os_driver"}

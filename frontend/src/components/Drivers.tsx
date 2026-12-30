@@ -1,8 +1,9 @@
+import { OutputMeasurement } from './OutputMeasurement'
 import { useState } from 'react'
 import { useChangeSet } from '../api/changeset'
 import { postJson } from '../api/client'
 import { Link } from '@tanstack/react-router'
-import { useDrivers, useSafety, useStartDriver, useWorkspace } from '../api/client'
+import { useDrivers, useSafety, useDriverControl, useWorkspace } from '../api/client'
 
 export function WorkspaceBadge() {
   const { data, isError } = useWorkspace()
@@ -10,7 +11,7 @@ export function WorkspaceBadge() {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   async function switchTo(target: string, path: string) {
-    if (!data || !window.confirm(path + '로 전환할까요? 실행 중인 관리 센서를 중지하고 대상 프로필에 등록된 드라이버를 시작합니다. 센서 데이터가 잠시 끊기며 대상에 없는 장치는 중지됩니다.')) return
+    if (!data || !window.confirm(path + '로 전환할까요? 모든 관리 드라이버가 중지됩니다. 전환 후 드라이버 탭에서 필요한 센서만 실행하세요.')) return
     setBusy(true)
     setStatus('워크스페이스 전환 중…')
     try {
@@ -27,7 +28,7 @@ export function WorkspaceBadge() {
             return
           }
           if (next.path === path) {
-            window.location.replace('/')
+            window.location.replace('/drivers')
             return
           }
         } catch { /* web process is restarting */ }
@@ -60,25 +61,64 @@ export function WorkspaceBadge() {
 
 export function Drivers() {
   const { data, error } = useDrivers()
-  const start = useStartDriver()
+  const control = useDriverControl()
+  const [selected, setSelected] = useState({ start: [] as string[], stop: [] as string[] })
   const { data: safety } = useSafety()
   if (error) return <p role="alert">{error.message}</p>
   if (!data) return <p>설치된 드라이버를 확인하고 있습니다…</p>
-  const pending = start.isPending && data.find(d => d.id === start.variables)
+  const locked = control.isPending || !safety?.apply_allowed || !!safety.busy_changeset
+  function run(ids: string[], stop = false) {
+    const action = stop ? 'stop' : 'start'
+    control.mutate({ ids, stop }, {
+      onSettled: () => setSelected(prev => ({
+        ...prev, [action]: prev[action].filter(id => !ids.includes(id)),
+      })),
+    })
+  }
   return (
     <>
       <h1>센서 드라이버</h1>
       <p className="muted">현재 ROS 환경에서 지원하는 드라이버를 조회합니다. 설치 여부와 ROS 노드 상태는 센서의 물리적 연결을 보장하지 않습니다.</p>
-      {start.error && <p role="alert" className="error">{start.error.message} 장치 연결과 서비스 로그를 확인하세요.</p>}
+      <div className="driver-actions">
+        {(['start', 'stop'] as const).map(action => {
+          const stop = action === 'stop'
+          const available = data.filter(d => stop ? d.managed : !d.managed && !d.reason).map(d => d.id)
+          const ids = available.filter(id => selected[action].includes(id))
+          const all = ids.length > 0 && ids.length === available.length
+          const label = stop ? '중지' : '실행'
+          return <div className="driver-actions__group" key={action}>
+            <label><input type="checkbox" checked={all}
+              ref={input => { if (input) input.indeterminate = ids.length > 0 && !all }}
+              disabled={locked || !available.length}
+              onChange={e => setSelected({ ...selected, [action]: e.target.checked ? available : [] })} />
+              {stop ? '실행 중 전체 선택' : '실행 가능 전체 선택'}</label>
+            <button className={stop ? 'button' : 'button button--solid'}
+              disabled={locked || !ids.length} onClick={() => run(ids, stop)}>
+              {control.isPending && control.variables.stop === stop
+                ? `${control.variables.ids.length}개 ${label} 중…` : `선택 ${label} (${ids.length})`}
+            </button>
+          </div>
+        })}
+      </div>
+      {control.error && <p role="alert" className="error">{control.error.message} 장치 연결과 서비스 로그를 확인하세요.</p>}
       <div className="table-scroll">
         <table className="table table--drivers">
-          <thead><tr><th>드라이버</th><th>설치</th><th>ROS 노드</th><th>실행 제어</th></tr></thead>
+          <thead><tr><th>선택</th><th>드라이버</th><th>설치</th><th>ROS 노드</th><th>토픽 실측</th><th>실행 제어</th></tr></thead>
           <tbody>
             {data.map(d => {
-              const starting = pending && pending.unit === d.unit
-              const grouped = d.group.length > 1
+              const action = d.managed ? 'stop' : 'start'
+              const changing = control.isPending && control.variables.ids.includes(d.id)
+
               return (
                 <tr key={d.id}>
+                  <td><input type="checkbox" aria-label={d.label + ' 선택'}
+                    disabled={locked || (!d.managed && !!d.reason)}
+                    checked={selected[action].includes(d.id) || changing}
+                    onChange={e => {
+                      const checked = e.target.checked
+                      setSelected(prev => ({ ...prev, [action]: checked
+                        ? [...prev[action], d.id] : prev[action].filter(id => id !== d.id) }))
+                    }} /></td>
                   <td>
                     <details>
                       <summary>{d.label}</summary>
@@ -94,15 +134,20 @@ export function Drivers() {
                     ? <Link to="/nodes/$node" params={{ node: d.node.slice(1) }}>● 실행 중</Link>
                     : d.alive ? '준비 중' : '○ 미감지'}</td>
                   <td>
-                    {starting ? <span role="status">{d.state === 'active' || d.alive ? 'ROS 노드 확인 중…' : '시작 중…'}</span>
-                      : d.state === 'active' ? (d.ready ? '서비스 실행 중' : '서비스 실행 중 · 노드 확인 필요')
-                      : d.reason || (
-                        <button className="button button--small button--solid"
-                          disabled={start.isPending || !safety?.apply_allowed}
-                          title={safety?.reason || undefined}
-                          onClick={() => start.mutate(d.id)}>
-                          {grouped ? d.group.join(' + ') + ' 함께 실행' : '실행'}
-                        </button>
+                    <OutputMeasurement node={d.node} alive={d.alive} compact />
+                  </td>
+                  <td>
+                    {changing ? <span role="status">{control.variables?.stop ? '중지 중…' : '시작 중…'}</span>
+                      : (!d.managed && d.reason) || (
+                        <>
+                          <button className="button button--small button--solid"
+                            disabled={locked}
+                            title={safety?.reason || undefined}
+                            onClick={() => run([d.id], d.managed)}>
+                            {d.managed ? '중지' : '실행'}
+                          </button>
+                          {d.group.length > 0 && <small> {d.group.join(', ')}도 잠시 재시작됩니다.</small>}
+                        </>
                       )}
                   </td>
                 </tr>

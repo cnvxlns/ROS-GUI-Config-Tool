@@ -19,37 +19,30 @@ def calls(monkeypatch):
 
     monkeypatch.setattr(switch, "ctl", ctl)
     monkeypatch.setattr(switch, "running", lambda: {"vls", "camera", "unrelated"})
-    monkeypatch.setattr(switch, "wait_nodes", lambda units, nodes, present: log.append(
-        ("wait", nodes, present)))
+    monkeypatch.setattr(switch, "wait_stopped", lambda nodes: log.append(("wait", nodes)))
     return log
 
 
-def test_transfer_and_web_failure_rollback(calls, tmp_path):
+def test_stop_both_profiles_and_restore_only_on_failure(calls, tmp_path, monkeypatch):
     journal = tmp_path / "journal"
+    states = iter([{"vls", "camera", "map", "unrelated"}, {"unrelated"}])
+    monkeypatch.setattr(switch, "running", lambda: next(states))
     switch.transfer({"vls": {"/lidar"}, "camera": {"/cam"}, "off": {"/ins"}},
-                    {"map": {"/lidar", "/ins"}}, journal)
-    assert calls == [
-        ("stop", "camera", "vls"), ("wait", {"/lidar", "/cam"}, False),
-        ("daemon-reload",), ("start", "map"), ("wait", {"/lidar", "/ins"}, True),
-    ]
+                    {"map": {"/lidar"}}, journal)
+    assert calls == [("stop", "camera", "map", "vls"), ("wait", {"/lidar", "/cam"})]
     switch.restore(journal)
-    assert calls[-2:] == [("stop", "map"), ("start", "camera", "vls")]
+    assert calls[-1] == ("start", "camera", "map", "vls")
     assert not journal.exists()
 
 
-def test_no_active_source(calls, tmp_path):
-    switch.transfer({"map": {"/lidar"}}, {"vls": {"/lidar"}}, tmp_path / "journal")
+def test_no_active_services(calls, tmp_path):
+    switch.transfer({"map": {"/lidar"}}, {"off": {"/ins"}}, tmp_path / "journal")
     assert not calls
 
 
-def test_failed_target_ready(calls, tmp_path, monkeypatch):
-    def wait(units, nodes, present):
-        if present:
-            raise RuntimeError("missing node")
-
+def test_still_running(calls, tmp_path):
     journal = tmp_path / "journal"
-    monkeypatch.setattr(switch, "wait_nodes", wait)
-    with pytest.raises(RuntimeError, match="missing node"):
+    with pytest.raises(RuntimeError, match="still running"):
         switch.transfer({"vls": {"/lidar"}}, {"map": {"/lidar"}}, journal)
     switch.restore(journal)
-    assert calls[-2:] == [("stop", "map"), ("start", "vls")]
+    assert calls[-1] == ("start", "vls")

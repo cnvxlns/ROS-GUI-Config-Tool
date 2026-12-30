@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from . import selection
 from .errors import ApplyError
 
 CATALOG = json.loads(Path(__file__).with_name("drivers.json").read_text(encoding="utf-8"))
@@ -54,7 +55,9 @@ async def inventory(services, discovery, applier, ready) -> list[dict[str, Any]]
             row["reason"] = "현재 프로필에 사용자 서비스를 연결하세요."
             continue
         camera = unit == "av-usb-cam.service" and spec["id"] == "usb_cam"
-        if not camera and unit != os.getenv("AV_CONFIG_LIVE_UNIT"):
+        standalone = (unit == f"av-velodyne-standalone-{profile['domain']}.service"
+                      and spec["id"] == "velodyne_driver")
+        if not (camera or standalone) and unit != os.getenv("AV_CONFIG_LIVE_UNIT"):
             row["reason"] = "현재 워크스페이스의 실행 서비스 설정이 필요합니다."
             continue
         if unit not in states:
@@ -65,21 +68,30 @@ async def inventory(services, discovery, applier, ready) -> list[dict[str, Any]]
         state = states[unit]
         if state.get("LoadState") != "loaded":
             row["reason"] = "사용자 서비스 설치 및 systemd 연결을 확인하세요."
-        elif camera and state.get("WorkingDirectory") != profile["root"]:
-            row["reason"] = "카메라 서비스의 작업 경로가 현재 프로필과 다릅니다."
+        elif (camera or standalone) and state.get("WorkingDirectory") != profile["root"]:
+            row["reason"] = "서비스의 작업 경로가 현재 프로필과 다릅니다."
         else:
             row["state"] = state.get("ActiveState", "unknown")
 
+    selected = selection.read(profile["root"]) if profile["root"] else None
     for row in rows:
         unit = row["unit"]
-        group = [r for r in rows if unit and r["unit"] == unit] or [row]
-        row["group"] = [r["label"] for r in group]
+        shared = bool(unit and unit == os.getenv("AV_CONFIG_LIVE_UNIT"))
+        row["managed"] = row["state"] == "active" and (
+            not shared or selected is None or row["node"] in selected)
+    for row in rows:
+        unit = row["unit"]
+        row["group"] = [r["label"] for r in rows if r is not row and r["managed"]
+                        and r["unit"] == unit]
         if row["reason"]:
             continue
-        if any(not r["executable"] for r in group):
-            row["reason"] = "그룹의 드라이버 설치 및 실행 권한을 확인하세요."
-        elif row["state"] not in ("inactive", "failed"):
-            row["reason"] = "서비스가 실행 중이거나 상태 전환 중입니다."
-        elif live.intersection(services.nodes_in_unit(unit)):
+        if row["managed"]:
+            row["reason"] = "이미 실행 중입니다."
+        elif not row["executable"]:
+            row["reason"] = "드라이버 설치 및 실행 권한을 확인하세요."
+        elif row["state"] not in ("inactive", "failed", "active"):
+            row["reason"] = "서비스 상태 전환 중입니다."
+        elif row["alive"] or (row["state"] != "active" and any(
+                r["alive"] for r in rows if r["unit"] == unit)):
             row["reason"] = "같은 ROS 노드가 이미 실행 중입니다. 기존 실행을 확인하세요."
     return rows
