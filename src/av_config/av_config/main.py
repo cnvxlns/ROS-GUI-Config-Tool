@@ -168,6 +168,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     server = uvicorn.Server(config)
 
+    app.state.shutdown_web = lambda: setattr(server, "should_exit", True)
+
+    def _ready():
+        while not server.started:
+            if server.should_exit:
+                return
+            threading.Event().wait(0.1)
+        Path(os.environ["AV_CONFIG_WEB_READY"]).touch()
+
+    if os.getenv("AV_CONFIG_WEB_READY"):
+        threading.Thread(target=_ready, daemon=True).start()
+
     def _shutdown(signum: int, _frame: object) -> None:
         _log.info("시그널 %s 수신. 종료한다.", signum)
         server.should_exit = True
@@ -179,10 +191,13 @@ def main(argv: list[str] | None = None) -> None:
         server.run()
     finally:
         executor.shutdown()
+        spin_thread.join(timeout=3)
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
         _log.info("종료 완료")
+    if app.state.switching:
+        Path(os.environ["AV_CONFIG_WEB_READY"]).write_text(app.state.switching)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,9 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --dry-run ]]; }; then
     printf 'Usage: ./run_config_app.sh [--dry-run]\n' >&2
     exit 2
 fi
+if [[ $# == 0 && -z ${AV_CONFIG_WEB_READY:-} ]]; then
+    exec python3 "$av_config_project/tools/web_supervisor.py"
+fi
 # Read .env before the first setting is used; live_env.sh would load it too late for these.
 source "$av_config_project/tools/live_workspace.sh"
 av_config_load_env

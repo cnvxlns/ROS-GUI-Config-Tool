@@ -623,3 +623,35 @@ def test_onboarding_steps_reflect_state(rig: Rig):
 
 def test_onboarding_route_handles_slashes(rig: Rig):
     assert rig.client.get("/api/v1/onboarding/gnss_imu/driver").status_code == 200
+
+
+def test_workspace_switch_checks(rig, monkeypatch):
+    from av_config import workspaces
+
+    monkeypatch.setattr(workspaces, "choices", lambda: {"map": "/map", "vls": "/vls"})
+    monkeypatch.setattr(workspaces, "workspace", lambda: {"root": "/profile", "path": "/vls"})
+    rig.client.app.state.shutdown_web = lambda: None
+    url = "/api/v1/workspace/switch"
+    payload = {"target": "map", "current": "/profile"}
+    for invalid in ("/tmp", "vls", "other"):
+        assert rig.client.post(url, json=dict(payload, target=invalid)).status_code == 400
+    assert rig.client.post(url, json=dict(payload, current="/old")).status_code == 409
+    rig.runner.busy = "test"
+    assert rig.client.post(url, json=payload).status_code == 409
+    rig.runner.busy = None
+    assert rig.client.post(url, json=payload).json() == {"path": "/map"}
+    assert rig.client.post(url, json=payload).status_code == 409
+
+
+def test_foreign_profile_and_stale_tab(rig, monkeypatch):
+    from av_config import workspaces
+
+    url = "/api/v1/drivers/usb_cam/start"
+    assert rig.client.post(url, json={}, headers={"X-AV-Profile": "/stale"}).status_code == 409
+
+    async def locked():
+        return "foreign sensor"
+
+    monkeypatch.setattr(workspaces, "conflict", locked)
+    assert not rig.client.get("/api/v1/safety").json()["apply_allowed"]
+    assert rig.client.post(url, json={}).json()["detail"] == "foreign sensor"

@@ -10,7 +10,7 @@ import {
   useLocation,
 } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
-import { useSafety, useStream } from './api/client'
+import { useSafety, useStream, useWorkspace } from './api/client'
 import { useChangeSet } from './api/changeset'
 import { ChangeSetTray } from './components/ChangeSetTray'
 import { Drivers, WorkspaceBadge } from './components/Drivers'
@@ -24,6 +24,7 @@ function Shell() {
   const changeCount = useChangeSet((s) => s.changes.length)
   const setLiveStage = useChangeSet((s) => s.setLiveStage)
   const { data: safety } = useSafety()
+  const { data: workspace } = useWorkspace()
 
   // 재연결 시 상태를 재동기화한다. 끊긴 동안의 이벤트는 재전송되지 않으므로
   // 캐시를 무효화해 다시 조회한다 (§7.3 WebSocket 규약).
@@ -84,6 +85,7 @@ function Shell() {
           )}
         </div>
       </header>
+      {workspace?.lock && <div className="panel panel--warn" role="status">{workspace.lock}</div>}
 
       <div className="layout">
         {!inHistory && !inDrivers && <Sidebar />}

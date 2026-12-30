@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from urllib.parse import unquote
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Request
+
+from . import workspaces
 from fastapi.staticfiles import StaticFiles
 
 from .changesets import ChangeSetRunner
@@ -137,10 +141,36 @@ def build_router(
     # ------------------------------------------------------------------ 조회
 
     @router.get("/workspace")
-    async def current_workspace() -> dict[str, str]:
+    async def current_workspace() -> dict[str, Any]:
         from .drivers import workspace
 
-        return workspace()
+        return {**workspace(), "choices": workspaces.choices(), "lock": await workspaces.conflict()}
+
+    @router.post("/workspace/switch")
+    async def switch_workspace(
+        request: Request, payload: dict[str, str],
+        x_av_role: str | None = Header(default=None),
+        x_av_user: str | None = Header(default=None),
+    ) -> dict[str, str]:
+        role, author = _identity(x_av_role, x_av_user)
+        if role not in (Role.ENGINEER, Role.ADMIN):
+            raise HTTPException(403, "워크스페이스 전환에는 engineer 이상 권한이 필요합니다.")
+        info = workspaces.workspace()
+        target = payload.get("target", "")
+        path = workspaces.choices().get(target)
+        if not path or path == info["path"]:
+            raise HTTPException(400, "전환할 수 없는 워크스페이스입니다.")
+        if payload.get("current") != info["root"]:
+            raise HTTPException(409, "현재 워크스페이스가 변경되었습니다. 새로고침하세요.")
+        state = request.app.state
+        if runner.busy or state.writes > 1 or state.switching:
+            raise HTTPException(409, "다른 작업이 진행 중입니다.")
+        if reason := gate.blocks_any():
+            raise HTTPException(409, reason)
+        _log.info("%s 워크스페이스 전환 %s → %s", author, info["path"], path)
+        state.switching = target
+        asyncio.get_running_loop().call_later(0.4, state.shutdown_web)
+        return {"path": path}
 
     @router.post("/velodyne/settings")
     async def configure_velodyne(
@@ -206,7 +236,7 @@ def build_router(
     @router.get("/safety")
     async def safety_state() -> dict[str, Any]:
         """현재 적용 가능 여부와 사유 (§10.1)."""
-        locked = gate.blocks_any()
+        locked = gate.blocks_any() or await workspaces.conflict()
         return {
             "mode": safety.mode.value,
             "apply_allowed": locked is None,
@@ -534,6 +564,28 @@ def build_app(
         version="0.2.0",
         description="ROS 2 파라미터 설정 도구 (M1 조회 + M2 적용)",
     )
+    app.state.switching = None
+    app.state.writes = 0
+
+    @app.middleware("http")
+    async def profile_guard(request: Request, call_next):
+        if request.method != "POST":
+            return await call_next(request)
+        state = request.app.state
+        if state.switching:
+            return JSONResponse({"detail": "워크스페이스 전환 중입니다."}, status_code=409)
+        profile = request.headers.get("x-av-profile")
+        if profile and unquote(profile) != workspaces.workspace()["root"]:
+            return JSONResponse({"detail": "워크스페이스가 바뀌었습니다. 새로고침하세요."}, status_code=409)
+        state.writes += 1
+        try:
+            if request.url.path != "/api/v1/workspace/switch":
+                if reason := await workspaces.conflict():
+                    return JSONResponse({"detail": reason}, status_code=409)
+            return await call_next(request)
+        finally:
+            state.writes -= 1
+
     hub = StreamHub()
     app.include_router(build_router(discovery, safety, gate, runner, git, hub, registrar))
 

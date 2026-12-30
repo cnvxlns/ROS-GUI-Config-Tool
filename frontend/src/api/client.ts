@@ -17,6 +17,7 @@ import type {
 } from './types'
 
 const BASE = '/api/v1'
+let activeProfile = ''
 
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
@@ -143,7 +144,7 @@ export interface SubmitPayload {
 export async function postJson<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(activeProfile && { 'X-AV-Profile': encodeURIComponent(activeProfile) }) },
     body: JSON.stringify(body),
   })
   const text = await response.text()
@@ -259,8 +260,13 @@ export type Driver = {
 export function useWorkspace() {
   return useQuery({
     queryKey: ['workspace'],
-    queryFn: () => getJson<{ name: string; path: string; domain: string; root: string }>('/workspace'),
-    refetchInterval: 15000,
+    queryFn: async () => {
+      const info = await getJson<{ name: string; path: string; domain: string; root: string; choices: Record<string,string>; lock: string | null }>('/workspace')
+      if (activeProfile && activeProfile !== info.root) window.location.replace('/')
+      activeProfile ||= info.root
+      return info
+    },
+    refetchInterval: 5000,
   })
 }
 

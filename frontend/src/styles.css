@@ -433,3 +433,5 @@ input[type='range'] { width: 100%; margin: 0; accent-color: var(--ink); }
 .drift-actions button { white-space: normal; text-align: left; }
 .vlp-controls, .vlp-controls form { display:flex; flex-wrap:wrap; gap:12px; align-items:center; border:0; padding:0; }
 .vlp-controls select, .vlp-controls input { margin-left:6px; padding:5px; }
+.workspace-option { display: block; width: 100%; text-align: left; margin: 8px 0; white-space: normal; height: auto; }
+.workspace-option code { font-weight: 400; }
