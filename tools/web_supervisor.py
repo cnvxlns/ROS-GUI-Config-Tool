@@ -1,4 +1,4 @@
-"""Restart only the web process with the original, pre-ROS environment."""
+"""Restart the web process and coordinate sensor handover with the original, pre-ROS environment."""
 import os
 import re
 import signal
@@ -7,6 +7,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+from sensor_switch import restore
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENV = PROJECT / ".env"
@@ -47,6 +49,8 @@ def main():
     rollback = None
     with tempfile.TemporaryDirectory(prefix="av-web-") as state:
         ready = Path(state) / "ready"
+        journal = Path(state) / "sensors"
+        failed = False
         while not stopping:
             ready.unlink(missing_ok=True)
             initial = ENV.read_bytes() if ENV.is_file() else b""
@@ -54,9 +58,13 @@ def main():
             env.pop("AV_CONFIG_WEB_SWITCH", None)
             if len(SELECTOR.findall(initial)) == 1 and not ENV.is_symlink():
                 env["AV_CONFIG_WEB_SWITCH"] = "1"
+            env.pop("AV_CONFIG_HANDOVER", None)
+            if rollback:
+                env["AV_CONFIG_HANDOVER"] = str(journal)
+            env["AV_CONFIG_SWITCH_FAILED"] = "1" if failed else "0"
             child = subprocess.Popen(["bash", str(PROJECT / "run_config_app.sh")], env=env)
             if rollback:
-                deadline = time.monotonic() + 30
+                deadline = time.monotonic() + 140
                 while child.poll() is None and not ready.exists() and time.monotonic() < deadline:
                     time.sleep(0.15)
                 if not ready.exists() or child.poll() is not None:
@@ -67,10 +75,17 @@ def main():
                         except subprocess.TimeoutExpired:
                             child.kill()
                             child.wait()
+                    try:
+                        restore(journal)
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        print(f"Sensor rollback failed: {exc}", file=sys.stderr)
+                    failed = True
                     replace(initial, rollback)
                     rollback = None
                     continue
+                journal.unlink(missing_ok=True)
                 rollback = None
+            failed = False
             code = child.wait()
             target = ready.read_text() if ready.exists() else ""
             if stopping or target not in ("map", "vls"):

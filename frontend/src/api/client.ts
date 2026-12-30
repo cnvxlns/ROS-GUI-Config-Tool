@@ -261,7 +261,7 @@ export function useWorkspace() {
   return useQuery({
     queryKey: ['workspace'],
     queryFn: async () => {
-      const info = await getJson<{ name: string; path: string; domain: string; root: string; choices: Record<string,string>; lock: string | null }>('/workspace')
+      const info = await getJson<{ name: string; path: string; domain: string; root: string; instance: number; switch_failed: boolean; choices: Record<string,string>; lock: string | null }>('/workspace')
       if (activeProfile && activeProfile !== info.root) window.location.replace('/')
       activeProfile ||= info.root
       return info

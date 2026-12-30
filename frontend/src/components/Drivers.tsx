@@ -10,16 +10,23 @@ export function WorkspaceBadge() {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   async function switchTo(target: string, path: string) {
-    if (!data || !window.confirm(path + '로 전환할까요? 웹이 잠시 재시작됩니다. 센서와 드라이버는 계속 실행되며 같은 ROS Domain의 노드는 계속 보입니다.')) return
+    if (!data || !window.confirm(path + '로 전환할까요? 실행 중인 관리 센서를 중지하고 대상 프로필에 등록된 드라이버를 시작합니다. 센서 데이터가 잠시 끊기며 대상에 없는 장치는 중지됩니다.')) return
     setBusy(true)
     setStatus('워크스페이스 전환 중…')
     try {
       await postJson('/workspace/switch', { target, current: data.root })
-      for (let i = 0; i < 50; i++) {
+      for (let i = 0; i < 230; i++) {
         await new Promise(resolve => setTimeout(resolve, 1000))
         try {
           const response = await fetch('/api/v1/workspace', { cache: 'no-store', signal: AbortSignal.timeout(2000) })
-          if (response.ok && (await response.json()).path === path) {
+          if (!response.ok) continue
+          const next = await response.json()
+          if (next.instance === data.instance) continue
+          if (next.switch_failed) {
+            setStatus('전환 실패 · 이전 프로필로 돌아왔습니다. 드라이버 상태와 웹 서비스 로그를 확인하세요.')
+            return
+          }
+          if (next.path === path) {
             window.location.replace('/')
             return
           }
@@ -39,7 +46,7 @@ export function WorkspaceBadge() {
         설정 경로 <code>{data.root || '기본 경로'}</code>
         {Object.entries(data.choices ?? {}).map(([key,path]) =>
           <button key={key} type="button" className="button workspace-option"
-            disabled={busy || pending > 0 || data.path === path}
+            disabled={busy || pending > 0 || (data.path === path && !data.lock)}
             onClick={() => switchTo(key,path)}>
             <strong>{key.toUpperCase()} {path === data.path ? '· 현재' : '전환'}</strong>
             <code>{path}</code>

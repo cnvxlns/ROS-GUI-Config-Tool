@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from urllib.parse import unquote
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -144,7 +145,10 @@ def build_router(
     async def current_workspace() -> dict[str, Any]:
         from .drivers import workspace
 
-        return {**workspace(), "choices": workspaces.choices(), "lock": await workspaces.conflict()}
+        return {
+            **workspace(), "choices": workspaces.choices(), "lock": await workspaces.conflict(),
+            "instance": os.getpid(), "switch_failed": os.getenv("AV_CONFIG_SWITCH_FAILED") == "1",
+        }
 
     @router.post("/workspace/switch")
     async def switch_workspace(
@@ -158,7 +162,7 @@ def build_router(
         info = workspaces.workspace()
         target = payload.get("target", "")
         path = workspaces.choices().get(target)
-        if not path or path == info["path"]:
+        if not path or (path == info["path"] and not await workspaces.conflict()):
             raise HTTPException(400, "전환할 수 없는 워크스페이스입니다.")
         if payload.get("current") != info["root"]:
             raise HTTPException(409, "현재 워크스페이스가 변경되었습니다. 새로고침하세요.")

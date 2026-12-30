@@ -52,4 +52,7 @@ if [[ ${1:-} == --dry-run ]]; then
 fi
 "$av_config_python" "$av_config_project/tools/live_config.py" prepare \
     "$AV_CONFIG_ROOT" "$AV_CONFIG_SENSOR_WORKSPACE" "$AV_CONFIG_LIVE_UNIT"
+if [[ -n ${AV_CONFIG_HANDOVER:-} ]]; then
+    "$av_config_python" "$av_config_project/tools/sensor_switch.py"
+fi
 exec "$av_config_python" -m av_config.main
