@@ -248,7 +248,18 @@ describe('ParamField 편집', () => {
 
   it('저장값을 그대로 다시 적용해 drift 를 풀 수 있다', async () => {
     render(<ParamField node={makeNode()} param={drifted} lockReason={null} />)
-    await userEvent.click(screen.getByRole('button', { name: '저장값 다시 적용' }))
+    await userEvent.click(screen.getByRole('button', { name: '웹 저장값으로 복원' }))
     expect(useChangeSet.getState().changes[0]).toMatchObject({ before: 7000, value: 7502 })
+  })
+
+  it('유지 후 다시 선택하면 실행값을 웹으로 가져올 수 있다', async () => {
+    render(<ParamField node={makeNode()} param={drifted} lockReason={null} />)
+    await userEvent.click(screen.getByText('현재 상태 유지'))
+    expect(useChangeSet.getState().changes).toHaveLength(0)
+    await userEvent.click(screen.getByText('유지 중 · 다시 선택'))
+    await userEvent.click(screen.getByText('장치 설정을 웹으로 가져오기'))
+    expect(useChangeSet.getState().changes[0]).toMatchObject({
+      before: 7502, value: 7000, resolution: 'import',
+    })
   })
 })

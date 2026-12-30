@@ -1,0 +1,6 @@
+[
+  {"id":"ouster_ros","label":"Ouster LiDAR","binary":"os_driver","node":"/ouster/os_driver"},
+  {"id":"advanced_navigation_driver","label":"Advanced Navigation INS","binary":"advanced_navigation_driver_20hz","node":"/advanced_navigation_driver_20hz"},
+  {"id":"usb_cam","label":"USB Camera","binary":"usb_cam_node_exe","node":"/usb_cam"},
+  {"id":"velodyne_driver","label":"Velodyne LiDAR","binary":"velodyne_driver_node","node":"/velodyne_driver_node"}
+]

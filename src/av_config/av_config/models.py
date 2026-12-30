@@ -229,6 +229,9 @@ class ParamDTO(BaseModel):
     saved_value: Any = None
     saved_source: str | None = None
     drift: bool = False
+    device_value: Any = None
+    device_error: str | None = None
+    motor_rpm: int | None = None
 
     # 스키마에서 온 의미 정보. has_schema=False 면 원본 모드 기본값 (§5.2)
     has_schema: bool = False
@@ -270,6 +273,7 @@ class NodeDTO(BaseModel):
 
 
 class NodeParamsDTO(BaseModel):
+    velodyne: dict[str, Any] | None = None
     node: NodeDTO
     params: list[ParamDTO]
 
@@ -315,7 +319,14 @@ def role_allows(role: Role, tier: Tier) -> bool:
     return _ROLE_RANK[role] >= _ROLE_RANK[required]
 
 
+class DriftChoice(BaseModel):
+    observed: Any = None
+    action: Literal["restore", "import"]
+    before: Any
+
+
 class ChangeRequest(BaseModel):
+    drift_choice: DriftChoice | None = None
     model_config = ConfigDict(extra="forbid")
 
     node: str

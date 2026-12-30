@@ -38,7 +38,9 @@ export function ChangeSetTray() {
   // 재시작 영향 범위는 unit 단위다. 사용자가 직접 바꾼 노드만 보여주면 실제
   // 중단 범위를 과소평가하게 된다 (§6.1, §8.1).
   const plan = checked?.changes === changes ? checked.plan : null
-  const units = plan ? plan.restart_units : affectedUnits(changes, nodes)
+  const importing = changes.some(c => c.resolution === 'import')
+  const mixed = importing && changes.some(c => c.resolution !== 'import')
+  const units = importing && !mixed ? [] : plan ? plan.restart_units : affectedUnits(changes, nodes)
   // 공유 파일 때문에 늘어난 unit 은 검증 전까지 상한이다 (affectedUnits 참고).
   const atMost = plan === null && units.length > affectedUnits(changes).length ? '최대 ' : ''
   const nodesOf = (unit: string) => nodes.filter((node) => node.unit === unit)
@@ -53,7 +55,9 @@ export function ChangeSetTray() {
       {
         dry_run: dryRun,
         comment,
-        changes: changes.map((c) => ({ node: c.node, param: c.param, value: c.value })),
+        changes: changes.map((c) => ({ node: c.node, param: c.param, value: c.value,
+          ...(c.resolution && { drift_choice: { action: c.resolution, before: c.before, observed: c.observed } }),
+        })),
       },
       {
         onSuccess: (data) => {
@@ -103,6 +107,7 @@ export function ChangeSetTray() {
           <div className="tray__columns">
             <div className="tray__column">
               <h3>변경 항목</h3>
+              {!importing && changes.some(c => c.observed != null) && <p className="error">VLP-16 장치 설정 전체가 영구 저장됩니다. IP 변경 시 사용하지 않는 주소인지 확인하세요. 센서가 재부팅되며 연결이 끊기면 수동 복구가 필요할 수 있습니다.</p>}
               {changes.map((change) => (
                 <div key={`${change.node}:${change.param}`} className="change">
                   <div>
@@ -175,6 +180,8 @@ export function ChangeSetTray() {
             </div>
           </div>
 
+          {mixed && <p className="error">가져오기와 장치 적용은 따로 진행하세요. 한쪽 변경을 되돌린 뒤 진행할 수 있습니다.</p>}
+          {importing && !mixed && <p>ROS 실행값을 웹 설정에 저장합니다. 장치에 쓰거나 재시작하지 않습니다.</p>}
           <div className="tray__actions">
             <label className="tray__comment">
               <span>변경 사유</span>
@@ -201,7 +208,7 @@ export function ChangeSetTray() {
               type="button"
               className="button button--strong"
               onClick={() => send(true)}
-              disabled={busy}
+              disabled={busy || mixed}
             >
               검증만 실행
             </button>
@@ -209,14 +216,14 @@ export function ChangeSetTray() {
               type="button"
               className={`button ${units.length > 0 ? 'button--danger' : 'button--solid'}`}
               onClick={() => send(false)}
-              disabled={busy || applyBlocked}
+              disabled={busy || applyBlocked || mixed}
               title={applyBlocked ? (safety?.reason ?? '적용이 잠겨 있습니다') : undefined}
             >
               {busy
                 ? '처리 중…'
                 : units.length > 0
                   ? `unit ${atMost}${units.length}개 재시작 후 적용`
-                  : '적용'}
+                  : importing ? '웹에 저장' : '적용'}
             </button>
           </div>
           {applyBlocked && <p className="error small">{safety?.reason}</p>}

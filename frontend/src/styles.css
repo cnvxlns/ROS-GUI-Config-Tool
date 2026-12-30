@@ -414,3 +414,22 @@ input[type='range'] { width: 100%; margin: 0; accent-color: var(--ink); }
   .topbar__status { flex-basis: 100%; min-height: 0; padding: 8px 0; }
   .tray__actions .button { flex: 1 1 auto; }
 }
+
+.workspace { position: relative; color: var(--ink); }
+.workspace summary, .table--drivers summary { cursor: pointer; font-weight: 600; }
+.workspace > div {
+  position: absolute; top: calc(100% + 12px); left: 0;
+  padding: 14px; background: var(--surface); border: 1px solid var(--line);
+  width: min(360px, 85vw); box-shadow: 0 6px 16px #0001;
+}
+.workspace code, .table--drivers code {
+  display: block; overflow-wrap: anywhere; white-space: normal;
+  font-size: 13px; margin: 6px 0; color: var(--ink-muted);
+}
+.table--drivers { min-width: 740px; }
+.table--drivers td:first-child { max-width: 330px; }
+.table--drivers td:last-child { max-width: 320px; white-space: normal; }
+.drift-actions { display: grid; justify-items: start; gap: 6px; margin-top: 8px; }
+.drift-actions button { white-space: normal; text-align: left; }
+.vlp-controls, .vlp-controls form { display:flex; flex-wrap:wrap; gap:12px; align-items:center; border:0; padding:0; }
+.vlp-controls select, .vlp-controls input { margin-left:6px; padding:5px; }

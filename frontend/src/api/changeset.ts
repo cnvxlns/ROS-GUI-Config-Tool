@@ -9,6 +9,8 @@ import { create } from 'zustand'
 import type { ApplyMethod, NodeDTO, ParamValue } from './types'
 
 export interface PendingChange {
+  resolution?: 'restore' | 'import'
+  observed?: ParamValue
   node: string
   param: string
   /** 바꾸기 전 값. 보통 저장값이고, YAML 에 없으면 런타임값이다. diff 표시에 쓴다. */

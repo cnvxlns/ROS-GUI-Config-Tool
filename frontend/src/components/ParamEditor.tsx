@@ -1,3 +1,4 @@
+import { Velodyne } from "./Velodyne"
 /** 파라미터 편집 화면 (명세 §8.1, §8.2). */
 
 import { useState } from 'react'
@@ -101,6 +102,7 @@ export function ParamEditor({ node }: { node: string }) {
   return (
     <>
       <NodeHeader node={data.node} params={visible} lockReason={lockReason} />
+      {data.velodyne && <Velodyne device={data.velodyne} locked={!!lockReason || !safety?.apply_allowed} />}
 
       {!data.node.internal && <RegistrationPanel node={data.node} />}
 

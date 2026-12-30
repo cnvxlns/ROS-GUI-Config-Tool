@@ -73,6 +73,8 @@ class Discovery:
         self._group = ReentrantCallbackGroup()
         self._clients: dict[str, _NodeClients] = {}
         self._lock = asyncio.Lock()
+        self._sensor_lock = asyncio.Lock()
+        self._sensor_cache = None
 
     # ------------------------------------------------------------------
     # 그래프 조회
@@ -216,10 +218,44 @@ class Discovery:
                 continue
             params.append(undeclared_param_dto(name, entry))
 
+        from .velodyne import FIELDS, NODE, ApplyError, Sensor, paired
+
+        hardware = None
+        if fq_name == NODE and (serial := paired(self._store)):
+            try:
+                sensor = Sensor(saved["device_ip"].value, serial)
+                async with self._sensor_lock:
+                    key = (sensor.ip, serial)
+                    cached = self._sensor_cache
+                    if not cached or cached[0] != key or time.monotonic() >= cached[1]:
+                        try:
+                            snapshot = await sensor.read()
+                        except ApplyError as error:
+                            snapshot = str(error)
+                        ttl = 10 if isinstance(snapshot, str) else 2
+                        cached = (key, time.monotonic() + ttl, snapshot)
+                        self._sensor_cache = cached
+                    if isinstance(cached[2], str):
+                        raise ApplyError(cached[2])
+                    hardware = cached[2]
+            except (KeyError, ValueError, ApplyError) as exc:
+                for p in params:
+                    if p.name in FIELDS:
+                        p.device_error = str(exc)
+                        p.drift = True
+            else:
+                for p in params:
+                    if p.name in FIELDS:
+                        p.device_value = hardware[p.name]
+                        p.description = "VLP-16 HTTP 설정과 ROS 드라이버 설정을 함께 변경합니다."
+                        p.drift |= p.device_value != p.saved_value
+                        if p.name == "rpm":
+                            p.motor_rpm = hardware["motor"]
+                            p.drift |= abs(p.device_value - p.motor_rpm) > 10
         node_dto.param_count = len(params)
         node_dto.drift_count = sum(1 for p in params if p.drift)
         node_dto.downstream = self.downstream_of(fq_name)
-        return NodeParamsDTO(node=node_dto, params=params)
+        return NodeParamsDTO(node=node_dto, params=params, velodyne=hardware)
 
     async def _list(self, fq_name: str) -> list[str]:
         clients = await self._clients_for(fq_name)

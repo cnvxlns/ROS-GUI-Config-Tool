@@ -824,3 +824,20 @@ def test_fan_out_collects_nodes_that_share_the_file(rig: Rig):
     assert "av-camera-front.service" not in result.plan.restart_units
     # 꺼져 있어 알 수 없는 perception 은 보수적으로 포함된다
     assert "av-perception.service" in result.plan.restart_units
+
+
+@pytest.mark.parametrize("stale", [True, False])
+def test_import_runtime(rig: Rig, stale):
+    old = saved(rig, "lidar_mode")
+    rig.discovery.runtime["lidar_mode"] = "2048x10"
+    result = submit(rig, changes=[ChangeRequest(
+        node=LIDAR, param="lidar_mode", value="2048x10",
+        drift_choice={"action": "import", "before": "changed" if stale else old},
+    )])
+    if stale:
+        assert result.status == ChangeSetStatus.REJECTED
+        assert saved(rig, "lidar_mode") == old
+    else:
+        assert result.status == ChangeSetStatus.SUCCEEDED, result.message
+        assert saved(rig, "lidar_mode") == "2048x10"
+        assert not result.plan.restart_units and not result.plan.steps

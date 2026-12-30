@@ -41,6 +41,9 @@ export type ParamValue =
   | null
 
 export interface ParamDTO {
+  device_value?: ParamValue
+  device_error?: string | null
+  motor_rpm?: number | null
   name: string
   type: ParamTypeValue
 
@@ -89,6 +92,7 @@ export interface NodeDTO {
 }
 
 export interface NodeParamsDTO {
+  velodyne?: { returns: string; laser: string; start: number; end: number; motor: number; rpm: number; port: number; device_ip: string } | null
   node: NodeDTO
   params: ParamDTO[]
 }

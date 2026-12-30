@@ -49,6 +49,7 @@ export function useNodeParams(node: string | null) {
     // 노드 이름이 경로 마지막에 온다. 슬래시를 포함하므로 인코딩하지 않는다 (§7.3).
     queryFn: () => getJson<NodeParamsDTO>(`/params${node}`),
     enabled: node !== null,
+    refetchInterval: 5000,
   })
 }
 
@@ -136,10 +137,10 @@ export function useHistory(limit = 50) {
 export interface SubmitPayload {
   dry_run: boolean
   comment: string
-  changes: { node: string; param: string; value: ParamValue }[]
+  changes: { node: string; param: string; value: ParamValue; drift_choice?: { action: "restore" | "import"; before: ParamValue; observed?: ParamValue } }[]
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+export async function postJson<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -239,4 +240,44 @@ export function useStream(onMessage: (msg: StreamMessage) => void) {
   }, [])
 
   return { connected }
+}
+
+export type Driver = {
+  id: string
+  label: string
+  binary: string
+  node: string
+  executable: string | null
+  unit: string | null
+  alive: boolean
+  ready: boolean
+  state: string
+  reason: string
+  group: string[]
+}
+
+export function useWorkspace() {
+  return useQuery({
+    queryKey: ['workspace'],
+    queryFn: () => getJson<{ name: string; path: string; domain: string; root: string }>('/workspace'),
+    refetchInterval: 15000,
+  })
+}
+
+export function useDrivers() {
+  return useQuery({
+    queryKey: ['drivers'],
+    queryFn: () => getJson<Driver[]>('/drivers'),
+    refetchInterval: 3000,
+  })
+}
+
+export function useStartDriver() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => postJson<{ started: boolean }>(`/drivers/${encodeURIComponent(id)}/start`, {}),
+    onSettled: () => Promise.all(['drivers', 'nodes'].map(key =>
+      client.invalidateQueries({ queryKey: [key] })
+    )),
+  })
 }

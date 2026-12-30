@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { useSafety, useStream } from './api/client'
 import { useChangeSet } from './api/changeset'
 import { ChangeSetTray } from './components/ChangeSetTray'
+import { Drivers, WorkspaceBadge } from './components/Drivers'
 import { History } from './components/History'
 import { NodeList } from './components/NodeList'
 import { ParamEditor } from './components/ParamEditor'
@@ -35,6 +36,7 @@ function Shell() {
   })
 
   // 노드 상세(/nodes/...)도 "노드" 탭에 속한다.
+  const inDrivers = useLocation({ select: (l) => l.pathname === '/drivers' })
   const inHistory = useLocation({ select: (l) => l.pathname.startsWith('/history') })
 
   return (
@@ -44,14 +46,16 @@ function Shell() {
           <span className="brand__ros">ROS</span> Config
         </Link>
         <nav className="tabs">
-          <Link to="/" className="tab" data-current={!inHistory}>
+          <Link to="/" className="tab" data-current={!inHistory && !inDrivers}>
             노드
           </Link>
+          <Link to="/drivers" className="tab" data-current={inDrivers}>드라이버</Link>
           <Link to="/history" className="tab" data-current={inHistory}>
             이력
           </Link>
         </nav>
         <div className="topbar__status">
+          <WorkspaceBadge />
           <span className="state">
             <span className={`mark mark--${connected ? 'on' : 'off'}`} />
             {connected ? '실시간 연결됨' : '연결 끊김'}
@@ -82,8 +86,8 @@ function Shell() {
       </header>
 
       <div className="layout">
-        {!inHistory && <Sidebar />}
-        <main className={`content${inHistory ? ' content--wide' : ''}`}>
+        {!inHistory && !inDrivers && <Sidebar />}
+        <main className={`content${inHistory || inDrivers ? ' content--wide' : ''}`}>
           <Outlet />
           <ChangeSetTray />
         </main>
@@ -119,7 +123,13 @@ const historyRoute = createRoute({
   component: History,
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, nodeRoute, historyRoute])
+const driversRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/drivers',
+  component: Drivers,
+})
+
+const routeTree = rootRoute.addChildren([indexRoute, nodeRoute, driversRoute, historyRoute])
 const router = createRouter({ routeTree })
 
 declare module '@tanstack/react-router' {

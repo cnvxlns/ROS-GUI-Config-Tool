@@ -15,6 +15,8 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from . import velodyne as vlp
+from .drivers import inventory
 from .errors import ApplyError, ChangeSetBusy, VerifyError
 from .gitparams import GitError, GitParams
 from .models import (
@@ -128,6 +130,42 @@ class ChangeSetRunner:
         self.history[changeset_id] = result
         return result
 
+    async def configure_velodyne(self, values, expected, author):
+        async with self._lock:
+            if self._running is not None:
+                raise ChangeSetBusy(self._running)
+            self._running = "VLP-16"
+        try:
+            _log.info("%s VLP-16 장치 설정 %s", author, values)
+            await vlp.configure(self._store, self._services, values, expected, self._gate)
+        finally:
+            async with self._lock:
+                self._running = None
+
+    async def drivers(self) -> list[dict[str, Any]]:
+        return await inventory(self._services, self._discovery, self._applier, self._node_ready)
+
+    async def start_driver(self, driver_id: str, author: str) -> None:
+        async with self._lock:
+            if self._running is not None:
+                raise ChangeSetBusy(self._running)
+            self._running = f"start {driver_id}"
+        try:
+            row = next((r for r in await self.drivers() if r["id"] == driver_id), None)
+            if row is None:
+                raise ApplyError("지원하지 않는 드라이버입니다.")
+            if row["reason"]:
+                raise ApplyError(row["reason"])
+            if reason := self._gate.blocks_any():
+                raise ApplyError(reason)
+            unit = row["unit"]
+            logging.getLogger(__name__).info("%s 가 %s 실행을 요청했습니다", author, unit)
+            await self._applier.start_unit(unit)
+            await self._wait_for_nodes([unit])
+        finally:
+            async with self._lock:
+                self._running = None
+
     async def restart_unit(self, unit: str) -> None:
         """값은 바꾸지 않고 유닛만 재시작한다. 등록한 파일을 드라이버가 읽게 할 때 쓴다.
 
@@ -208,6 +246,33 @@ class ChangeSetRunner:
             await emit("rejected", {"issues": len(issues)})
             return result
 
+        importing = any(c.drift_choice and c.drift_choice.action == "import"
+                        for c in request.changes)
+        for change in request.changes:
+            choice = change.drift_choice
+            node = normalize_node_name(change.node)
+            param = params_by_node[node][change.param]
+            if importing and (not choice or choice.action != "import"):
+                result.status = ChangeSetStatus.REJECTED
+                result.message = "가져오기와 장치 적용은 따로 진행하세요."
+                return result
+            if choice:
+                before, after = param.saved_value, param.runtime_value
+                if param.device_error or choice.observed != param.device_value:
+                    result.status = ChangeSetStatus.REJECTED
+                    result.message = "장치 상태를 다시 확인하세요."
+                    return result
+                if param.device_value is not None and (importing or param.device_value != before):
+                    after = param.device_value
+                if not importing:
+                    before, after = after, before
+                if (not nodes_by_name[node].alive or not param.drift
+                        or param.runtime_value is None or choice.before != before
+                        or change.value != after):
+                    result.status = ChangeSetStatus.REJECTED
+                    result.message = "저장값이나 실행값이 변경되었습니다. 변경을 취소하고 다시 확인하세요."
+                    return result
+
         # --- 3. 계획 -------------------------------------------------
         await emit("plan")
         requested: dict[tuple[str, str], Any] = {}
@@ -240,7 +305,28 @@ class ChangeSetRunner:
         plan = build_plan(
             list(request.changes), params_by_node, nodes_by_name, self._services, targets
         )
+        if importing:
+            plan = ExecutionPlan(files_to_write=plan.files_to_write)
         result.plan = plan
+
+        sensor = None
+        hardware = {key: v for (n, key), v in requested.items()
+                    if n == vlp.NODE and key in vlp.FIELDS}
+        if hardware and (serial := vlp.paired(self._store)):
+            try:
+                params = params_by_node[vlp.NODE]
+                sensor = vlp.Sensor(params["device_ip"].saved_value, serial)
+                await sensor.prepare(hardware)
+                if "device_ip" in hardware and len(request.changes) != 1:
+                    raise ApplyError("IP는 단독 변경하세요.")
+                if any(sensor.old[k] != params[k].device_value for k in hardware):
+                    raise ApplyError("장치 설정이 변경되었습니다. 다시 확인하세요.")
+                if importing and any(sensor.old[k] != v for k, v in hardware.items()):
+                    raise ApplyError("가져올 값이 장치와 다릅니다.")
+            except (ApplyError, ValueError, KeyError) as exc:
+                result.status = ChangeSetStatus.REJECTED
+                result.message = str(exc)
+                return result
 
         if request.dry_run:
             result.status = ChangeSetStatus.DRY_RUN
@@ -292,8 +378,18 @@ class ChangeSetRunner:
             await emit("rejected", {"reason": "git_commit_failed"})
             return result
 
+        if importing:
+            result.status = ChangeSetStatus.SUCCEEDED
+            result.message = "ROS 실행값을 웹에 저장했습니다. 장치 설정은 변경하지 않았습니다."
+            await emit("done")
+            return result
+
         # --- 5. 적용 + 6. 반영 확인 ----------------------------------
         try:
+            if sensor:
+                if reason := self._gate.blocks_any():
+                    raise ApplyError(reason)
+                await sensor.write(hardware)
             await self._execute(plan, requested, params_by_node, emit)
             await emit("verify")
             results = await self._verify(
@@ -301,6 +397,8 @@ class ChangeSetRunner:
             )
             result.results = results
             failures = [r for r in results if not r.success]
+            if sensor and not failures:
+                await sensor.persist(hardware)
         except (ApplyError, VerifyError) as exc:
             result.results = [
                 ParamResult(
@@ -323,6 +421,12 @@ class ChangeSetRunner:
         # --- 7. 롤백 -------------------------------------------------
         await emit("rollback", {"failed": len(failures)})
         result.status = ChangeSetStatus.ROLLED_BACK
+        device_failure = None
+        if sensor:
+            try:
+                await sensor.rollback()
+            except ApplyError as exc:
+                device_failure = str(exc)
         try:
             if commit_sha is not None and commit_sha != baseline:
                 result.rollback_commit = self._git.revert(commit_sha, author)
@@ -344,6 +448,9 @@ class ChangeSetRunner:
                 f"(기준 commit: {baseline})"
             )
             _log.critical("롤백 실패: %s", exc)
+        if device_failure:
+            result.status = ChangeSetStatus.ROLLBACK_FAILED
+            result.message += f" VLP-16 장치 복구 실패: {device_failure}"
         await emit("rolled_back")
         return result
 
@@ -574,7 +681,7 @@ class ChangeSetRunner:
                     detail.append(
                         "서비스가 준비되지 않은 노드: " + ", ".join(sorted(not_ready))
                     )
-                raise ApplyError("재시작 후 제한 시간 내에 준비되지 않았습니다 — " + "; ".join(detail))
+                raise ApplyError("서비스 실행 후 제한 시간 내에 준비되지 않았습니다 — " + "; ".join(detail))
             await asyncio.sleep(0.5)
 
     def _node_ready(self, node: str) -> bool:

@@ -172,6 +172,15 @@ class Applier:
             return "user"
         return None if os.environ.get("AV_CONFIG_SYSTEMCTL_PREFIX") else "system"
 
+    async def unit_state(self, unit: str) -> dict[str, str]:
+        output = await self._run_systemctl(
+            "show", ["--property=LoadState,ActiveState,WorkingDirectory"], [unit], 5.0
+        )
+        return dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+
+    async def start_unit(self, unit: str) -> None:
+        await self._run_systemctl("start", [], [unit], timeout=_RESTART_TIMEOUT)
+
     async def unit_file(self, unit: str) -> str:
         """유닛 파일의 경로. 파일이 없는 유닛이면 빈 문자열."""
         return (

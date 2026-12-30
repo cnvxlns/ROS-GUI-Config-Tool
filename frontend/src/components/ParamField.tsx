@@ -5,7 +5,7 @@
  * 이것이 폼 자동 생성 라이브러리를 쓰지 않는 이유 중 하나다 (§8.3).
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useChangeSet } from '../api/changeset'
 import {
   APPLY_LABEL,
@@ -47,10 +47,18 @@ export function ParamField({ node, param, lockReason }: Props) {
   const untyped = param.type === ParamType.NOT_SET
   const editable = isEditable(param) && !untyped
 
-  const change = (before: ParamValue, value: ParamValue) =>
+  const [kept, setKept] = useState('')
+  const device = param.device_value
+  const source = device ?? param.runtime_value
+  const restoreFrom = source === base ? param.runtime_value : source
+  const pair = JSON.stringify([param.saved_value, param.runtime_value, device])
+  useEffect(() => { setKept('') }, [pair, param.drift])
+  const change = (before: ParamValue, value: ParamValue, resolution?: 'restore' | 'import') =>
     setChange({
       node: node.name,
       param: param.name,
+      resolution,
+      observed: device,
       before,
       value,
       apply: param.apply,
@@ -112,23 +120,41 @@ export function ParamField({ node, param, lockReason }: Props) {
       </td>
 
       <td>
-        {param.drift ? (
+        {device != null && <div className="small">
+          장치 설정 <strong>{formatValue(device)}</strong>
+          {param.motor_rpm != null && <div>실측 {param.motor_rpm} RPM</div>}
+          <div>ROS {formatValue(param.runtime_value)}</div>
+        </div>}
+        {param.device_error ? <div className="error">장치 조회 실패 · {param.device_error}</div> : param.drift ? (
           <div className="param-drift">
             {untyped ? (
               <>노드에 선언되지 않아 저장값이 적용되지 않습니다</>
             ) : (
               <>
-                <div className="mono">{formatValue(param.runtime_value)}</div>
+                {device == null && <div className="mono">{formatValue(param.runtime_value)}</div>}
                 <div className="small">저장값 불일치</div>
                 {editable && lockReason === null && !pending && (
-                  // 저장값은 이미 편집 칸에 있어서 "고르는" 것으로는 적용할 수 없다
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => change(param.runtime_value, param.saved_value)}
-                  >
-                    저장값 다시 적용
-                  </button>
+                  <div className="drift-actions">
+                    {kept === pair ? (
+                      <button type="button" className="link-button" onClick={() => setKept('')}>
+                        유지 중 · 다시 선택
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className="link-button"
+                          disabled={device != null && restoreFrom === base} onClick={() => change(restoreFrom, param.saved_value, 'restore')}>
+                          웹 저장값으로 복원
+                        </button>
+                        <button type="button" className="link-button"
+                          disabled={device != null && source === base} onClick={() => change(param.saved_value, source, 'import')}>
+                          장치 설정을 웹으로 가져오기
+                        </button>
+                        <button type="button" className="link-button" onClick={() => setKept(pair)}>
+                          현재 상태 유지
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </>
             )}

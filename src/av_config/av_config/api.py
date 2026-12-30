@@ -136,6 +136,52 @@ def build_router(
 
     # ------------------------------------------------------------------ 조회
 
+    @router.get("/workspace")
+    async def current_workspace() -> dict[str, str]:
+        from .drivers import workspace
+
+        return workspace()
+
+    @router.post("/velodyne/settings")
+    async def configure_velodyne(
+        values: dict[str, Any],
+        expected: dict[str, Any],
+        x_av_role: str | None = Header(default=None),
+        x_av_user: str | None = Header(default=None),
+    ) -> dict[str, bool]:
+        role, author = _identity(x_av_role, x_av_user)
+        if role not in (Role.ENGINEER, Role.ADMIN):
+            raise HTTPException(403, "장치 설정은 engineer 이상 권한이 필요합니다.")
+        try:
+            await runner.configure_velodyne(values, expected, author)
+        except (ChangeSetBusy, ApplyError, KeyError, ValueError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"saved": True}
+
+    @router.get("/drivers")
+    async def drivers() -> list[dict[str, Any]]:
+        return await runner.drivers()
+
+    @router.post("/drivers/{driver_id}/start")
+    async def start_driver(
+        driver_id: str,
+        payload: dict[str, Any],
+        x_av_role: str | None = Header(default=None),
+        x_av_user: str | None = Header(default=None),
+    ) -> dict[str, bool]:
+        role, author = _identity(x_av_role, x_av_user)
+        if role not in (Role.ENGINEER, Role.ADMIN):
+            raise HTTPException(403, "드라이버 실행은 engineer 이상 권한이 필요합니다.")
+        if payload:
+            raise HTTPException(400, "별도 실행 옵션은 지원하지 않습니다.")
+        try:
+            await runner.start_driver(driver_id, author)
+        except ChangeSetBusy as exc:
+            raise HTTPException(409, "다른 작업이 진행 중입니다.") from exc
+        except ApplyError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"started": True}
+
     @router.get("/nodes", response_model=DiscoverySnapshotDTO)
     async def list_nodes() -> DiscoverySnapshotDTO:
         """노드 목록, 매칭된 스키마, unit 매핑, 상태 (§8.1 노드 목록)."""
